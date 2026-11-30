@@ -4,6 +4,7 @@ using Newtonsoft.Json;
 using System;
 using System.Collections.Generic;
 using System.Configuration;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Security.Cryptography;
@@ -18,7 +19,6 @@ using System.Xml;
 using static System.Net.Mime.MediaTypeNames;
 using ConsInterfeces;
 using ConsInterfeces.Rup2ConsImportContentSystemData;
-using ConsInterfeces.Rup2ConsGetStatusContentSystemData;
 
 using System.Xml.Serialization;
 using System.Runtime.CompilerServices;
@@ -282,33 +282,22 @@ namespace ConsImport
             }
         }
 
-        private static
-    ConsInterfeces.Rup2ConsGetStatusContentSystemData.Admin
-    CreateGetStatusAdmin()
+        private static ConsInterfeces.Rup2ConsGetStatusContentSystemData.Admin CreateGetStatusAdmin()
         {
-            string idKomunikatu =
-                (String.IsNullOrWhiteSpace(_applicationID)
-                    ? "RupInt"
-                    : _applicationID)
-                + "_"
-                + Guid.NewGuid();
-
-            return new
-                ConsInterfeces.Rup2ConsGetStatusContentSystemData.Admin
+            string systemId = String.IsNullOrWhiteSpace(_applicationID) ? "RupInt" : _applicationID;
+            string idKomunikatu = systemId + "_" + Guid.NewGuid();
+            DateTime now = DateTime.Now;
+            return new ConsInterfeces.Rup2ConsGetStatusContentSystemData.Admin
             {
                 Uzytkownik = _mEPUser,
-                IDSystemMerytorycznego =
-                    String.IsNullOrWhiteSpace(_applicationID)
-                        ? "RupInt"
-                        : _applicationID,
+                IDSystemMerytorycznego = systemId,
                 JednostkaGospodarcza = _jednostkaGospodarcza,
                 IDKomunikatu = idKomunikatu,
-                UtworzonyData = DateTime.Now.ToString("yyyyMMdd"),
-                UtworzonyGodz = DateTime.Now.ToString("HHmm"),
+                UtworzonyData = now.ToString("yyyyMMdd", CultureInfo.InvariantCulture),
+                UtworzonyGodz = now.ToString("HHmmss", CultureInfo.InvariantCulture),
                 Haslo = SignatureHelper.SignMessageId(idKomunikatu)
             };
         }
-
 
         private static ConsInterfeces.Rup2ConsGetStatusContentSystemData.Admin _adminGetStatus
         {
@@ -455,42 +444,65 @@ namespace ConsImport
             }
         }
 
-        public static GetStatusContentSystemDataResponse GetDataStatus(string MethodName, ConsInterfeces.Rup2ConsGetStatusContentSystemData.GetStatusContentSystemDataRequest Args, out string request)
+        public static GetStatusContentSystemDataResponse GetDataStatus(string importGuid)
         {
-            _errorMsg = string.Empty;
-            KeyValuePair<string, string>? method = _serviceMapping.Where(a => a.Key == MethodName).FirstOrDefault();
-            if (method == null)
-            {
-                log.Error("Brak takiej metody " + MethodName);
-                request = string.Empty;
-                return null;
-            }
+            Guid cardGuid;
+            if (!Guid.TryParseExact(importGuid, "D", out cardGuid) || cardGuid == Guid.Empty)
+                throw new ArgumentException("Nieprawidłowy GUID wysłanej karty CONS.", "importGuid");
 
-            CustomBinding cbind = new CustomBinding("Ex2PSCDBinding");
-            EndpointAddress endpoint = new EndpointAddress(new Uri(method.Value.Value));
-            ConsInterfeces.Rup2ConsGetStatusContentSystemData.GetStatusContentSystemDataOutClient theClient = new ConsInterfeces.Rup2ConsGetStatusContentSystemData.GetStatusContentSystemDataOutClient(cbind, endpoint);
+            var args = new GetStatusContentSystemDataRequest { GUID = importGuid };
+            string unusedXml;
+            return SendStatusRequest("GetStatusContentSystemData", args, false, out unusedXml);
+        }
 
-            theClient.ClientCredentials.ClientCertificate.Certificate = _authCert;
-            theClient.ClientCredentials.UserName.UserName = _basicAuthLogin;
-            theClient.ClientCredentials.UserName.Password = _basicAuthPassword;
-            var requestInterceptor = new InspectorBehavior();
-            theClient.Endpoint.Behaviors.Add(requestInterceptor);
-            Args.Admin = CreateGetStatusAdmin();
+        public static GetStatusContentSystemDataResponse GetDataStatus(
+            string MethodName, GetStatusContentSystemDataRequest Args, out string request)
+        {
+            return SendStatusRequest(MethodName, Args, true, out request);
+        }
+
+        private static GetStatusContentSystemDataResponse SendStatusRequest(
+            string methodName, GetStatusContentSystemDataRequest args, bool captureRequest, out string request)
+        {
+            request = String.Empty;
+            _errorMsg = String.Empty;
+            string address = _serviceMapping == null ? null : _serviceMapping
+                .Where(m => m.Key == methodName)
+                .Select(m => m.Value)
+                .FirstOrDefault();
+            if (String.IsNullOrWhiteSpace(address))
+                throw new InvalidOperationException("Brak endpointu " + methodName + " w tabeli ServiceEndpoint.");
+
+            var client = new GetStatusContentSystemDataOutClient(
+                new CustomBinding("Ex2PSCDBinding"), new EndpointAddress(address));
             try
             {
-                var serializer = new XmlSerializer(typeof(ConsInterfeces.Rup2ConsGetStatusContentSystemData.GetStatusContentSystemDataRequest));
-                using (var writer = new StringWriter())
+                client.ClientCredentials.ClientCertificate.Certificate = _authCert;
+                client.ClientCredentials.UserName.UserName = _basicAuthLogin;
+                client.ClientCredentials.UserName.Password = _basicAuthPassword;
+                args.Admin = CreateGetStatusAdmin();
+
+                if (captureRequest)
                 {
-                    serializer.Serialize(writer, Args);
-                    request = writer.ToString();
+                    client.Endpoint.Behaviors.Add(new InspectorBehavior());
+                    var serializer = new XmlSerializer(typeof(GetStatusContentSystemDataRequest));
+                    using (var writer = new StringWriter())
+                    {
+                        serializer.Serialize(writer, args);
+                        request = writer.ToString();
+                    }
                 }
-                return theClient.GetStatusContentSystemDataOut(Args);
+
+                var response = client.GetStatusContentSystemDataOut(args);
+                client.Close();
+                return response;
             }
             catch (Exception ex)
             {
-                request = string.Empty;
-                log.Error("Błąd wywołania metody " + MethodName + " " + ex.Message, ex);
-                throw ex;
+                client.Abort();
+                request = String.Empty;
+                log.Error("Błąd wywołania metody " + methodName, ex);
+                throw;
             }
         }
     }

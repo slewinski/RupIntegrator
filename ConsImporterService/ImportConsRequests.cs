@@ -31,7 +31,7 @@ namespace ConsImporterService
     /// 
 
 
-    public class ImportConsRequests
+    public partial class ImportConsRequests
     {
         private static readonly log4net.ILog log = log4net.LogManager.GetLogger(
             System.Reflection.MethodBase.GetCurrentMethod().DeclaringType);
@@ -61,10 +61,10 @@ namespace ConsImporterService
         /// </summary>
         public ImportProcessResult Run(int overlapMinutes)
         {
+            DateTime cycleStart = DateTime.Now;
             IList<ConsExternalDBConnectionConfig> connections = GetActiveConnections();
+            int preparedTransfers = PrepareRejectedTransfers(connections, cycleStart);
             IList<ConsJobItem> jobs = CreateJobItems(connections, overlapMinutes);
-
-            int preparedTransfers = 0;
             int failedJobs = 0;
 
             foreach (ConsJobItem job in jobs)
@@ -262,7 +262,7 @@ namespace ConsImporterService
                     return JobProcessResult.Failed();
                 }
 
-                List<ConsImportData> importItems = BuildImportItems(dataSet);
+                List<ConsImportData> importItems = BuildImportItems(dataSet, connection.typDB ?? 0);
                 int savedCount = SavePreparedTransfers(jobId, importItems);
 
                 MarkJobCompleted(jobId, savedCount);
@@ -305,19 +305,8 @@ namespace ConsImporterService
                         int idSprawy = importItem.IdSprawy;
                         int idStrony = importItem.IdStrony;
 
-                        ImportContentSystemDataRequest request =
-                            importItem.importContentSystemDataRequest;
-
-                        string originalGuid = request.GUID;
-
-                        request.GUID = null;
-                        string payloadHash = CalculateSha256(SerializeRequest(request));
-
-                        request.GUID = String.IsNullOrWhiteSpace(originalGuid)
-                            ? Guid.NewGuid().ToString()
-                            : originalGuid;
-
-                        string payload = SerializeRequest(request);
+                        ConsKartaTransfer transfer = CreatePreparedTransfer(jobId, importItem);
+                        string payloadHash = transfer.hash;
 
                         ConsKartaTransfer existingTransfer =
                             context.ConsKartaTransfer
@@ -334,30 +323,12 @@ namespace ConsImporterService
 
                         bool isDuplicate = existingTransfer != null;
 
-                        var transfer = new ConsKartaTransfer
+                        if (isDuplicate)
                         {
-                            guidImport= new Guid( request.GUID),
-                            idKomunikatu = Guid.NewGuid().ToString(),
-
-                            status = isDuplicate
-                                ? (int)ConsImportStatus.Duplicate
-                                : (int)ConsImportStatus.Prepared,
-
-                            idStronyWydzial = idStrony,
-                            idSprawyWydzial = idSprawy,
-
-                            dImportu = DateTime.Now,
-
-                            trescOdpowiedzi = isDuplicate
-                                ? "Duplikat komunikatu. Wcześniejszy transfer Id=" +
-                                  existingTransfer.Id + "."
-                                : null,
-
-                            payload = payload,
-                            hash = payloadHash,
-                            consJobItemId = jobId
-
-                        };
+                            transfer.status = (int)ConsImportStatus.Duplicate;
+                            transfer.trescOdpowiedzi = "Duplikat komunikatu. Wcześniejszy transfer Id=" +
+                                existingTransfer.Id + ".";
+                        }
 
                         context.ConsKartaTransfer.Add(transfer);
 
@@ -385,6 +356,36 @@ namespace ConsImporterService
                     throw;
                 }
             }
+        }
+
+        private static ConsKartaTransfer CreatePreparedTransfer(int jobId, ConsImportData item)
+        {
+            ImportContentSystemDataRequest request = item.importContentSystemDataRequest;
+            string originalGuid = request.GUID;
+            request.GUID = null;
+            string hash;
+            try
+            {
+                hash = CalculateSha256(SerializeRequest(request));
+            }
+            finally
+            {
+                request.GUID = String.IsNullOrWhiteSpace(originalGuid)
+                    ? Guid.NewGuid().ToString() : originalGuid;
+            }
+
+            return new ConsKartaTransfer
+            {
+                guidImport = new Guid(request.GUID),
+                idKomunikatu = Guid.NewGuid().ToString(),
+                status = (int)ConsImportStatus.Prepared,
+                idStronyWydzial = item.IdStrony,
+                idSprawyWydzial = item.IdSprawy,
+                dImportu = DateTime.Now,
+                payload = SerializeRequest(request),
+                hash = hash,
+                consJobItemId = jobId
+            };
         }
 
         private void MarkJobCompleted(int jobId, int createdCount)
@@ -483,14 +484,38 @@ namespace ConsImporterService
             return value.Substring(0, maximumLength);
         }
 
-        private List<ConsImportData> BuildImportItems(DataSet ds)
+        private List<ConsImportData> BuildImportItems(DataSet ds, int typDB)
+        {
+            if (ds == null || ds.Tables.Count == 0 || ds.Tables[0].Rows.Count == 0)
+                return new List<ConsImportData>();
+
+            using (var context = new RupDBEntities())
+            {
+                return MapImportItems(ds, typDB, ds.Tables[0].AsEnumerable(), (idSprawy, idStrony) =>
+                    !context.ConsKartaTransfer.Any(a => a.idSprawyWydzial == idSprawy &&
+                        a.idStronyWydzial == idStrony &&
+                        (a.status == (int)ConsImportStatus.Done || a.status == (int)ConsImportStatus.Pending)));
+            }
+        }
+
+        private static Tuple<int, int> GetSourceCardKey(DataRow row)
+        {
+            return Tuple.Create(ReadSourceId(row, "id_sprawy", "idSprawy"),
+                                ReadSourceId(row, "id_strony", "idStrony"));
+        }
+
+        private static int ReadSourceId(DataRow row, string name, string alternativeName)
+        {
+            string column = row.Table.Columns.Contains(name) && !row.IsNull(name) ? name : alternativeName;
+            int value;
+            return row.Table.Columns.Contains(column) && Int32.TryParse(Convert.ToString(row[column]), out value)
+                ? value : 0;
+        }
+
+        private static List<ConsImportData> MapImportItems(DataSet ds, int typDB, IEnumerable<DataRow> mainRows,
+            Func<int, int, bool> includeCard)
         {
             var result = new List<ConsImportData>();
-
-            if (ds == null || ds.Tables == null || ds.Tables.Count == 0 || ds.Tables[0].Rows.Count == 0)
-                return result;
-
-            DataTable mainTable = ds.Tables[0];
             DataTable addressTable = ds.Tables.Count > 1 ? ds.Tables[1] : null;
             DataTable orzeczeniaTable = ds.Tables.Count > 2 ? ds.Tables[2] : null;
             DataTable zdarzeniaTable = ds.Tables.Count > 3 ? ds.Tables[3] : null;
@@ -646,71 +671,23 @@ namespace ConsImporterService
                 return String.Empty;
             };
 
-            Func<object, string> ToBase64 = value =>
-            {
-                if (value == null || value == DBNull.Value)
-                    return String.Empty;
-
-                if (value is byte[])
-                    return Convert.ToBase64String((byte[])value);
-
-                string text = Convert.ToString(value);
-
-                if (String.IsNullOrWhiteSpace(text))
-                    return String.Empty;
-
-                return text.Trim();
-            };
-            Func<string, string> SafeAttachmentName = name =>
-            {
-                //name = Clean(name);
-
-                if (String.IsNullOrWhiteSpace(name))
-                    return "orzeczenie.doc";
-
-                foreach (char c in System.IO.Path.GetInvalidFileNameChars())
-                    name = name.Replace(c.ToString(), String.Empty);
-
-                if (!name.EndsWith(".doc", StringComparison.OrdinalIgnoreCase) &&
-                    !name.EndsWith(".docx", StringComparison.OrdinalIgnoreCase) &&
-                    !name.EndsWith(".rtf", StringComparison.OrdinalIgnoreCase))
-                {
-                    name += ".doc";
-                }
-
-                return name;
-            };
-
             Func<DataRow, string, string> AttachmentContent = (r, columnName) =>
             {
                 if (!HasColumn(r, columnName))
-                    return String.Empty;
+                    return null;
 
                 object value = r[columnName];
+                string base64 = value as string;
+                if (base64 != null)
+                    return String.IsNullOrWhiteSpace(base64) ? null : base64.Trim();
 
-                if (value == null || value == DBNull.Value)
-                    return String.Empty;
-
-                if (value is byte[])
-                {
-                    byte[] raw = (byte[])value;
-
-                    try
-                    {
-                        return ToBase64(Utils.DecompressMsWord(raw));
-                    }
-                    catch
-                    {
-                        return Convert.ToBase64String(raw);
-                    }
-                }
-
-                return Convert.ToString(value);
+                byte[] content = GetDocumentContent(value, typDB);
+                return content == null || content.Length == 0 ? null : Convert.ToBase64String(content);
             };
 
-            Func<DataRow, int, PozycjaPoleKonfigurowalne[]> BuildPolaKonfigurowalne = (r, max) =>
+            Func<DataRow, PozycjaPoleKonfigurowalne[]> BuildPolaKonfigurowalne = r =>
             {
-                return Enumerable.Range(1, max)
+                return Enumerable.Range(1, 20)
                     .Select(n =>
                     {
                         string nazwa = S(r, "PozycjaPoleKonfigurowalneNazwa" + n);
@@ -795,73 +772,49 @@ namespace ConsImporterService
                 }
             };
 
-            using (RupDBEntities context = new RupDBEntities())
-            {
-                var groups = mainTable.AsEnumerable()
-                    .GroupBy(r => new
-                    {
-                        IdSprawy = HasColumn(r, "id_sprawy") ? I(r, "id_sprawy") : I(r, "idSprawy"),
-                        IdStrony = HasColumn(r, "id_strony") ? I(r, "id_strony") : I(r, "idStrony")
-                    });
-
-                foreach (var group in groups)
+                foreach (var group in mainRows.GroupBy(GetSourceCardKey))
                 {
                     DataRow row = group.First();
 
-                    int idSprawy = group.Key.IdSprawy;
-                    int idStrony = group.Key.IdStrony;
-
-                    List<DataRow> orzeczenieRows = new List<DataRow>();
-
-                    if (orzeczeniaTable != null)
-                    {
-                        orzeczenieRows = orzeczeniaTable
-                                        .AsEnumerable()
-                                        .Where(o =>
-                                            (!HasColumn(o, "id_sprawy") ||
-                                             I(o, "id_sprawy") == idSprawy) &&
-                                            (!HasColumn(o, "id_strony") ||
-                                             I(o, "id_strony") == idStrony))
-                                        .OrderBy(o =>
-                                            HasColumn(o, "d_orzecz") &&
-                                            o["d_orzecz"] != DBNull.Value
-                                                ? Convert.ToDateTime(o["d_orzecz"])
-                                                : DateTime.MinValue)
-                                        .ToList();
-                    }
-
-                    string zalacznikNazwa = null;  //S(row, "ZalacznikNazwa");
-                    string zalacznikZawartosc = null;  //S(row, "ZalacznikZawartosc");
-
-                    if (orzeczenieRows.Count > 0)
-                    {
-                        zalacznikZawartosc = BuildZipBase64(
-                            orzeczenieRows,
-                            SafeAttachmentName);
-
-                        if (!String.IsNullOrWhiteSpace(zalacznikZawartosc))
-                        {
-                            zalacznikNazwa =
-                                "orzeczenia_" +
-                                idSprawy +
-                                "_" +
-                                idStrony +
-                                ".gzip";
-                        }
-                    }
-
-
-                    bool skip = context.ConsKartaTransfer.Any(a =>
-                        a.idStronyWydzial == idStrony &&
-                        a.idSprawyWydzial == idSprawy &&
-                        (
-                            (ConsImportStatus)a.status == ConsImportStatus.Done ||
-                            (ConsImportStatus)a.status == ConsImportStatus.Pending
-                        ));
-
-                    if (skip)
+                    int idSprawy = group.Key.Item1;
+                    int idStrony = group.Key.Item2;
+                    if (includeCard != null && !includeCard(idSprawy, idStrony))
                         continue;
 
+                    var documentRows = orzeczeniaTable == null
+                        ? Enumerable.Empty<DataRow>()
+                        : orzeczeniaTable.AsEnumerable()
+                            .Where(o => HasColumn(o, "msword")
+                                && (!HasColumn(o, "id_sprawy") || I(o, "id_sprawy") == idSprawy)
+                                && (!HasColumn(o, "id_strony") || I(o, "id_strony") == idStrony))
+                            .OrderByDescending(o => HasColumn(o, "d_orzecz") ? Convert.ToDateTime(o["d_orzecz"])
+                                : HasColumn(o, "data_r") ? Convert.ToDateTime(o["data_r"]) : DateTime.MinValue)
+                            .ThenBy(o => HasColumn(o, "ident") ? I(o, "ident") : I(o, "id"))
+                            .ThenBy(o => SAny(o, new[] { "nazwa", "nazwa_doc" }), StringComparer.Ordinal)
+                            .ThenBy(o => o["msword"] as string, StringComparer.Ordinal)
+                            .ThenBy(o => o["msword"] is byte[] ? ((byte[])o["msword"]).Length : 0)
+                            .ThenBy(o => o["msword"] as byte[], Comparer<byte[]>.Create(
+                                System.Collections.StructuralComparisons.StructuralComparer.Compare));
+
+                    var documents = documentRows.Select(o =>
+                    {
+                        byte[] content = GetDocumentContent(o["msword"], typDB);
+                        string name = SAny(o, new[] { "nazwa", "nazwa_doc" });
+                        if (String.IsNullOrWhiteSpace(name))
+                            name = "orzeczenie" + GetDocumentExtension(content);
+
+                        return new KeyValuePair<string, byte[]>(SafeAttachmentName(name), content);
+                    }).Where(d => d.Value != null && d.Value.Length > 0);
+
+                    var attachment = BuildJudgmentAttachment(documents, idSprawy, idStrony);
+                    string zalacznikNazwa = attachment.Key ?? S(row, "ZalacznikNazwa");
+                    if (String.IsNullOrWhiteSpace(zalacznikNazwa))
+                        zalacznikNazwa = null;
+
+                    string zalacznikZawartosc = attachment.Value ?? AttachmentContent(row, "ZalacznikZawartosc");
+
+                    string panstwoUrodzenia = S(row, "PartnerHandlowyPanstwoUrodzenia");
+                    string obywatelstwo = S(row, "PartnerHandlowyObywatelstwo");
                     var partner = new PozycjaDanePartneraBiznesowego
                     {
                         TypPartnera = SAny(row, new[] { "TypPartnera" }),
@@ -882,8 +835,8 @@ namespace ConsImporterService
                         PartnerHandlowyRegon = S(row, "PartnerHandlowyRegon"),
                         PartnerHandlowyNip = S(row, "PartnerHandlowyNip"),
 
-                        PartnerHandlowyPanstwoUrodzenia =  S(row, "PartnerHandlowyPanstwoUrodzenia"),
-                        PartnerHandlowyObywatelstwo = String.IsNullOrWhiteSpace(S(row, "PartnerHandlowyObywatelstwo"))?"PL" : S(row, "PartnerHandlowyObywatelstwo"),
+                        PartnerHandlowyPanstwoUrodzenia = String.IsNullOrWhiteSpace(panstwoUrodzenia) ? "PL" : panstwoUrodzenia,
+                        PartnerHandlowyObywatelstwo = String.IsNullOrWhiteSpace(obywatelstwo) ? "PL" : obywatelstwo,
                         PartnerHandlowyInneObywatelstwa = S(row, "PartnerHandlowyInneObywatelstwa"),
                         PartnerHandlowyStatusZatrudnienia = S(row, "PartnerHandlowyStatusZatrudnienia"),
                         PartnerHandlowyZawod = S(row, "PartnerHandlowyZawod"),
@@ -1026,7 +979,7 @@ namespace ConsImporterService
                       }
                   };
                     }
-                    var polaKonfigurowalne = BuildPolaKonfigurowalne(row, 10);
+                    var polaKonfigurowalne = BuildPolaKonfigurowalne(row);
 
                     var dodatkoweZdarzenia = new List<PozycjaDaneZdarzenia>();
 
@@ -1052,12 +1005,17 @@ namespace ConsImporterService
                                     ListaDaneFinansowe = new PozycjaDaneFinansowe[0],
                                     ListaPlanRatalny = new PozycjaPlanRatalny[0],
                                     ListaParametryRat = new PozycjaParametryRat[0],
-                                    ListaPolaKonfigurowalne = BuildPolaKonfigurowalne(z, 14)
+                                    ListaPolaKonfigurowalne = BuildPolaKonfigurowalne(z)
                                 };
                             })
                             .ToList();
                     }
 
+                    string jednostkaKarty = SAny(row, new[]
+                    {
+                        "DaneKartyDluznikaJednostkaGospodarcza",
+                        "DaneSygnaturyAktJednostkaGospodarcza"
+                    });
                     var request = new ImportContentSystemDataRequest
                     {
                         GUID = Guid.NewGuid().ToString(),
@@ -1065,7 +1023,7 @@ namespace ConsImporterService
                         DaneDziennika = new DaneDziennika
                         {
                             JednostkaGospodarcza = S(row, "DaneSygnaturyAktJednostkaGospodarcza"),
-                            StanowiskoFinansowe = S(row, "DaneSygnaturyAktStanowiskoFinansowe"),
+                            StanowiskoFinansowe = jednostkaKarty,
                             NumerWydzialuISekcji = S(row, "NumerWydzialuISekcji"),
                             Repertorium = S(row, "Repertorium")
                         },
@@ -1077,9 +1035,7 @@ namespace ConsImporterService
                             RodzajKarty = S(row, "DaneKartyDluznikaRodzajKarty"),
                             OznaczenieKontaUmowy = S(row, "OznaczenieKontaUmowy"),
                             NumerKontaUmowy = S(row, "NumerKontaUmowy"),
-                            JednostkaGospodarcza = !String.IsNullOrWhiteSpace(S(row, "DaneKartyDluznikaJednostkaGospodarcza"))
-                                ? S(row, "DaneKartyDluznikaJednostkaGospodarcza")
-                                : S(row, "DaneSygnaturyAktJednostkaGospodarcza"),
+                            JednostkaGospodarcza = jednostkaKarty,
                             StanowiskoFinansowe = S(row, "DaneKartyDluznikaStanowiskoFinansowe"),
                             DataKartyZdarzenia = DateS(row, "DataKartyZdarzenia")
                         },
@@ -1368,201 +1324,119 @@ namespace ConsImporterService
                                 status = ConsImportStatus.Prepared,
                                 importContentSystemDataRequest = request
                             });
-                        }
-                    }
+                }
 
             return result;
         }
 
-        private static string MakeUniqueFileName( string fileName, HashSet<string> usedNames)
-                {
-                    if (usedNames.Add(fileName))
-                        return fileName;
-        
-                    string name = Path.GetFileNameWithoutExtension(fileName);
-                    string extension = Path.GetExtension(fileName);
-        
-                    int number = 2;
-        
-                    while (true)
-                    {
-                        string candidate =
-                            name + "_" + number + extension;
-        
-                        if (usedNames.Add(candidate))
-                            return candidate;
-        
-                        number++;
-                    }
-                }
-
-        private static byte[] GetDocumentContent(object value)
-                {
-                    if (value == null || value == DBNull.Value)
-                        return null;
-        
-                    if (value is byte[])
-                    {
-                        byte[] raw = (byte[])value;
-        
-                        try
-                        {
-                            byte[] decompressed =
-                                Utils.DecompressMsWord(raw);
-        
-                            if (decompressed != null &&
-                                decompressed.Length > 0)
-                            {
-                                return decompressed;
-                            }
-                        }
-                        catch
-                        {
-                            // Dane mogą już być nieskompresowanym dokumentem.
-                        }
-        
-                        return raw;
-                    }
-        
-                    string text = Convert.ToString(value);
-        
-                    if (String.IsNullOrWhiteSpace(text))
-                        return null;
-        
-                    try
-                    {
-                        return Convert.FromBase64String(
-                            text.Trim());
-                    }
-                    catch (FormatException ex)
-                    {
-                        throw new InvalidOperationException(
-                            "Zawartość dokumentu nie jest poprawnym Base64.",
-                            ex);
-                    }
-                }
-
-        private static string GetDocumentExtension( byte[] documentContent)
-                {
-                    if (documentContent == null ||
-                        documentContent.Length < 4)
-                    {
-                        return ".doc";
-                    }
-        
-                    // DOCX jest archiwum ZIP i zazwyczaj zaczyna się od PK 03 04.
-                    if (documentContent[0] == 0x50 &&
-                        documentContent[1] == 0x4B &&
-                        documentContent[2] == 0x03 &&
-                        documentContent[3] == 0x04)
-                    {
-                        return ".docx";
-                    }
-        
-                    // Stary binarny format Microsoft Word.
-                    if (documentContent.Length >= 8 &&
-                        documentContent[0] == 0xD0 &&
-                        documentContent[1] == 0xCF &&
-                        documentContent[2] == 0x11 &&
-                        documentContent[3] == 0xE0)
-                    {
-                        return ".doc";
-                    }
-        
-                    return ".doc";
-                }
-
-        private static string BuildZipBase64(
-   IEnumerable<DataRow> documentRows,
-   Func<string, string> safeAttachmentName)
+        private static string SafeAttachmentName(string name)
         {
-            if (documentRows == null)
-                return null;
+            foreach (char c in Path.GetInvalidFileNameChars())
+                name = name.Replace(c.ToString(), String.Empty);
 
-            using (var zipStream = new MemoryStream())
+            if (String.IsNullOrWhiteSpace(name))
+                return "orzeczenie.doc";
+
+            if (!name.EndsWith(".doc", StringComparison.OrdinalIgnoreCase) &&
+                !name.EndsWith(".docx", StringComparison.OrdinalIgnoreCase) &&
+                !name.EndsWith(".rtf", StringComparison.OrdinalIgnoreCase))
             {
-                int documentNumber = 1;
-                int documentCount = 0;
+                name += ".doc";
+            }
 
-                var usedNames = new HashSet<string>(
-                    StringComparer.OrdinalIgnoreCase);
+            return name;
+        }
 
-                using (var archive = new ZipArchive(
-                    zipStream,
-                    ZipArchiveMode.Create,
-                    true))
-                {
-                    foreach (DataRow documentRow in documentRows)
-                    {
-                        if (documentRow == null ||
-                            documentRow.Table == null ||
-                            !documentRow.Table.Columns.Contains("msword") ||
-                            documentRow["msword"] == null ||
-                            documentRow["msword"] == DBNull.Value)
-                        {
-                            continue;
-                        }
-
-                        byte[] documentContent =
-                            GetDocumentContent(documentRow["msword"]);
-
-                        if (documentContent == null ||
-                            documentContent.Length == 0)
-                        {
-                            continue;
-                        }
-
-                        string sourceFileName = null;
-
-                        if (documentRow.Table.Columns.Contains("nazwa") &&
-                            documentRow["nazwa"] != DBNull.Value)
-                        {
-                            sourceFileName =
-                                Convert.ToString(documentRow["nazwa"]);
-                        }
-
-                        if (String.IsNullOrWhiteSpace(sourceFileName))
-                        {
-                            sourceFileName =
-                                "orzeczenie_" +
-                                documentNumber.ToString("000") +
-                                GetDocumentExtension(documentContent);
-                        }
-                        else
-                        {
-                            sourceFileName =
-                                safeAttachmentName(sourceFileName);
-                        }
-
-                        string uniqueFileName =
-                            MakeUniqueFileName(
-                                sourceFileName,
-                                usedNames);
-
-                        ZipArchiveEntry entry =
-                            archive.CreateEntry(
-                                uniqueFileName,
-                                CompressionLevel.Optimal);
-
-                        using (Stream entryStream = entry.Open())
-                        {
-                            entryStream.Write(
-                                documentContent,
-                                0,
-                                documentContent.Length);
-                        }
-
-                        documentNumber++;
-                        documentCount++;
-                    }
-                }
-
-                if (documentCount == 0)
+        private static byte[] GetDocumentContent(object value, int typDB)
+        {
+            byte[] raw = value as byte[];
+            if (raw == null)
+            {
+                string base64 = Convert.ToString(value);
+                if (String.IsNullOrWhiteSpace(base64))
                     return null;
 
-                return Convert.ToBase64String(
-                    zipStream.ToArray());
+                // Kolumna tekstowa zawiera gotowy dokument zakodowany w Base64.
+                return Convert.FromBase64String(base64);
             }
+
+            // ZETO zwraca oryginalny plik.
+            if (raw.Length == 0 || typDB == 1)
+                return raw;
+
+            // Currenda stosuje zlib. Starsze procedury zwracają również pliki nieskompresowane.
+            try
+            {
+                return Utils.DecompressMsWord(raw);
+            }
+            catch (Exception ex) when (!(ex is OutOfMemoryException))
+            {
+                return raw;
+            }
+        }
+
+        private static string GetDocumentExtension(byte[] content)
+        {
+            if (content != null && content.Length >= 4)
+            {
+                if (content[0] == 0x50 && content[1] == 0x4B &&
+                    content[2] == 0x03 && content[3] == 0x04)
+                    return ".docx";
+
+                if (content.Length >= 5 && content[0] == '{' && content[1] == '\\' &&
+                    content[2] == 'r' && content[3] == 't' && content[4] == 'f')
+                    return ".rtf";
+            }
+
+            return ".doc";
+        }
+
+        private static KeyValuePair<string, string> BuildJudgmentAttachment(
+            IEnumerable<KeyValuePair<string, byte[]>> documents, int idSprawy, int idStrony)
+        {
+            using (var items = documents.GetEnumerator())
+            {
+                if (!items.MoveNext())
+                    return default(KeyValuePair<string, string>);
+
+                var first = items.Current;
+                if (!items.MoveNext())
+                    return new KeyValuePair<string, string>(first.Key, Convert.ToBase64String(first.Value));
+
+                using (var stream = new MemoryStream())
+                {
+                    var usedNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                    using (var archive = new ZipArchive(stream, ZipArchiveMode.Create, true))
+                    {
+                        WriteZipEntry(archive, first, usedNames);
+                        do
+                        {
+                            WriteZipEntry(archive, items.Current, usedNames);
+                        } while (items.MoveNext());
+                    }
+
+                    // SAP oczekuje archiwum ZIP pod nazwą z rozszerzeniem .gzip.
+                    string name = String.Format("orzeczenia_{0}_{1}.gzip", idSprawy, idStrony);
+                    return new KeyValuePair<string, string>(name, Convert.ToBase64String(stream.ToArray()));
+                }
+            }
+        }
+
+        private static void WriteZipEntry(ZipArchive archive, KeyValuePair<string, byte[]> document,
+            HashSet<string> usedNames)
+        {
+            string fileName = document.Key;
+            string stem = Path.GetFileNameWithoutExtension(fileName);
+            string extension = Path.GetExtension(fileName);
+            int suffix = 2;
+            while (!usedNames.Add(fileName))
+                fileName = stem + "_" + suffix++ + extension;
+
+            ZipArchiveEntry entry = archive.CreateEntry(fileName, CompressionLevel.Optimal);
+            // Znacznik czasu w ZIP wpływa na hash używany do wykrywania duplikatów transferu.
+            entry.LastWriteTime = new DateTimeOffset(1980, 1, 1, 0, 0, 0, TimeSpan.Zero);
+            using (var output = entry.Open())
+                output.Write(document.Value, 0, document.Value.Length);
         }
 
         private DataSet ExecuteStoredProcedure(ConsExternalDBConnectionConfig knf, DateTime odDnia, DateTime doDnia)

@@ -109,6 +109,8 @@ namespace Rup2ConsService
             _cancellationTokenSource = new CancellationTokenSource();
             CancellationToken token = _cancellationTokenSource.Token;
 
+            StartStatusWorker(token);
+
             for (int workerNumber = 1; workerNumber <= _threadCount; workerNumber++)
             {
                 int capturedWorkerNumber = workerNumber;
@@ -125,6 +127,29 @@ namespace Rup2ConsService
             log.Info(
                 "Uruchomiono " + _threadCount +
                 " workerów transferu CONS do SAP.");
+        }
+
+        private void StartStatusWorker(CancellationToken token)
+        {
+            ConsSapStatusClassifier classifier;
+            try
+            {
+                classifier = (ConsSapStatusClassifier)ConfigurationManager.GetSection("consSapStatus")
+                    ?? new ConsSapStatusClassifier();
+            }
+            catch (ConfigurationErrorsException ex)
+            {
+                log.Error("Błąd konfiguracji reguł statusów SAP. Odpowiedzi będą zapisywane do ponownej oceny.", ex);
+                classifier = new ConsSapStatusClassifier();
+            }
+            if (!classifier.HasRules)
+                log.Warn("Brak reguł consSapStatus. Usługa zapisuje odpowiedzi GetStatus i oczekuje na mapowanie decyzji SAP.");
+
+            int interval = GetPositiveIntSetting("SapStatusPollIntervalMinutes", 15);
+            var worker = new ConsSapStatusWorker(classifier, interval, _idleDelayMilliseconds);
+            _workerTasks.Add(Task.Factory.StartNew(
+                () => worker.Run(token), token, TaskCreationOptions.LongRunning, TaskScheduler.Default));
+            log.Info("Uruchomiono odpytywanie poczekalni SAP. Odstęp kolejnych zapytań dla karty: " + interval + " min.");
         }
 
         private void RunWorker(int workerNumber, CancellationToken token)

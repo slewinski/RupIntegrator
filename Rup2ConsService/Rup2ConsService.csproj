@@ -72,6 +72,8 @@
   </ItemGroup>
   <ItemGroup>
     <Compile Include="ConsTransferWorker.cs" />
+    <Compile Include="ConsSapStatusWorker.cs" />
+    <Compile Include="ConsSapStatusClassifier.cs" />
     <Compile Include="Rup2ConsService.cs">
       <SubType>Component</SubType>
     </Compile>

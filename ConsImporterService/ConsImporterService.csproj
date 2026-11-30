@@ -62,6 +62,7 @@
       <DependentUpon>ConsImportService.cs</DependentUpon>
     </Compile>
     <Compile Include="ImportConsRequests.cs" />
+    <Compile Include="RejectedTransfers.cs" />
     <Compile Include="Program.cs" />
     <Compile Include="Properties\AssemblyInfo.cs" />
   </ItemGroup>

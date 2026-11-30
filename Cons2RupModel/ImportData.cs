@@ -27,6 +27,13 @@ namespace Cons2RupModel
     }
 
 
+    public enum ConsSapStatus : byte
+    {
+        Awaiting = 0,
+        Accepted = 1,
+        Rejected = 2
+    }
+
     public enum ConsJobStatus
     { 
         New,
