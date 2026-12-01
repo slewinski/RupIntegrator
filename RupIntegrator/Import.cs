@@ -2780,7 +2780,7 @@ Kwota
                 WalidSaldo walsalk = new WalidSaldo();
                 walsalk.Klucz =  myId;
                 walsalk.KsiegaOpis = d.SAPDocId;
-                walsalk.KartaDl = d.Sprawa.Karta;
+                walsalk.KartaDl =  RemoveLeadingZerosAndTrim(d.Sprawa.Karta);
                 walsalk.Dluznik = d.Dluznik.Imie + " " + d.Dluznik.Nazwisko;
                 walsalk.Kwota  = d.kwota;
                 walsalk.OpCzesc = d.OperacjaCzesciowa;
@@ -2990,7 +2990,7 @@ Kwota
                         field = "Ksiega";
                         walsalk.Ksiega =  walsal.Ksiega = Convert.ToInt32(dtr["Ksiega"] == DBNull.Value ? 0 : dtr["Ksiega"]);
                         walsalk.KartaDl =  walsal.KartaDl = dtr["Oznaczenie konta umowy"].ToString().Trim();  // karta dłużnika
-
+                        walsalk.KartaDl = RemoveLeadingZerosAndTrim(walsalk.KartaDl);
 
                         knsks = Context.KnsKsiegi.Where(a => a.Id_Ksiegi == walsal.Ksiega).SingleOrDefault<KnsKsiegi>();
                         walsalk.KsiegaOpis = walsal.KsiegaOpis = knsks.nazwa;
@@ -7303,6 +7303,15 @@ Kwota
 
 
 
+        }
+        private  string RemoveLeadingZerosAndTrim(string value)
+        {
+            if (string.IsNullOrWhiteSpace(value))
+                return null;
+
+            string trimmed = value.Trim();
+            string withoutZeros = trimmed.TrimStart('0');
+            return string.IsNullOrEmpty(withoutZeros) ? null : withoutZeros;
         }
     }
 }

@@ -1084,7 +1084,7 @@ namespace ConsImporterService
                         {
                             decimal kwota = D(r, "PozycjaDaneFinansoweKwota" + suffix);
         
-                            if (kwota <= 0)
+                            if (kwota == 0m)
                                 return;
         
                             string data = DateS(r, "PozycjaDaneFinansoweData" + suffix);
