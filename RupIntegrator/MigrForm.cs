@@ -132,20 +132,10 @@ namespace KnsMigrator
 
         private void SetUserView(int role)
         {
-            rgHasloBox.Visible = false;
             if (role == 0)  // użytkownik
             {
                 this.rpvAdministracja.Pages["radPageKonfig"].Enabled = false;
                 this.rpvMenu.Pages["rpKonfig"].Enabled = false;
-
-                // Replace the single token "if (Appconfig)" with the following code where appropriate:
-
-                bool appconfig = GetAppSettingBool("SAP_PO_logowanie", false);
-                if (appconfig)
-                {
-                    rgHasloBox.Visible = true;  //
-                }
-               
             }
             else
             {
@@ -175,6 +165,7 @@ namespace KnsMigrator
 
             if (currUser != null)
                 SetUserView(currUser.role);
+            ConfigurePoCredentials();
             this.EkstrakcjadataSource.DataSource = thecontext.Ekstrakcja.ToList();
             this.rgvEkstrakcja.DataSource = this.EkstrakcjadataSource; //.Mains;
             this.ConsIntegrDataSource.DataSource = thecontext.ConsExternalDBConnectionConfig.ToList();
@@ -216,26 +207,6 @@ namespace KnsMigrator
                 }
 
 
-            }
-            else
-            {
-
-                //if (konfig.EndpointWS != null && (konfig.EndpointWS.ToUpper().Contains("ZMS_KNS_TST") || konfig.EndpointWS.ToUpper().Contains("ZMS_KNS_DEV")))
-                {
-                    logonlab.Visible = true;
-                    pwdLabel.Visible = true;
-                    tbLoginWS.Visible = true;
-                    tbPwdWS.Visible = true;
-                }
-                /*
-                else
-                {
-                    logonlab.Visible = false;
-                    pwdLabel.Visible = false;
-                    tbLoginWS.Visible = false;
-                    tbPwdWS.Visible = false;
-                }
-                */
             }
             // weryfikacja hasła SAP
             this.verifySAPPwd();
@@ -1605,14 +1576,15 @@ namespace KnsMigrator
 
                         }
                     }
+                    message = "";
+                    return 1;
                 }
-                message = "";
-                return 1;
-
+                message = "ZSRK nie zwrócił dokumentu dla wskazanego typu konta umowy.";
+                return -1;
             }
             else
             {
-                message = " Błąd wywołania etody  sieciowej - [Pobierz rozrachunki]";
+                message = "Błąd wywołania usługi sieciowej – pobieranie rozrachunków.";
                 return -1;
             }
 
@@ -2861,6 +2833,22 @@ namespace KnsMigrator
             }
         }
 
+        private static bool TryGetDocumentListAccountType(GridViewRowInfo row, ILookup<int?, KnsKsiegi> ksiegi,
+            out string typKonta, out string message)
+        {
+            int? id = row.Cells["KnsKsiega"].Value as int?;
+            KnsKsiegi ksiega = id.HasValue ? ksiegi[id].FirstOrDefault() : null;
+            if (ksiega == null)
+            {
+                typKonta = null;
+                message = id.HasValue ? "Brak księgi " + id + " w słowniku ksiąg należności." : "Nie wskazano księgi należności.";
+                return false;
+            }
+            typKonta = ksiega.DocumentListQueryAccountType;
+            message = null;
+            return true;
+        }
+
         private void ExportOdpis()
         {
             int Id;
@@ -2904,6 +2892,7 @@ namespace KnsMigrator
                     setSAPConnectionParams();
                     try
                     {
+                        var ksiegi = thecontext.KnsKsiegi.ToLookup(k => k.Id_Ksiegi);
                         allrows = this.rgvDokumenty.SelectedRows.Count;
                         rowno = 0;
 
@@ -2932,18 +2921,16 @@ namespace KnsMigrator
 
                                 int retcode = 0;
                                 // Weryfikacja czy można odpisaćnależność
+                                string typKonta;
+                                if (!TryGetDocumentListAccountType(row, ksiegi, out typKonta, out err))
+                                {
+                                    row.Cells["Blad"].Value = err + " " + row.Cells["Blad"].Value;
+                                    row.Cells["SAPImportStatus"].Value = -1;
+                                    continue;
+                                }
                                 DocumentListQueryRequest doc2query = new DocumentListQueryRequest();
                                 doc2query.IdDanePSCD = new IdDanePSCDZapytanie();
-
-
-                                if (row.Cells["OperacjaGlowna"].Value != null && ((row.Cells["OperacjaGlowna"].Value as string).StartsWith("F") || (row.Cells["OperacjaGlowna"].Value as string).StartsWith("N")))
-                                {
-                                    doc2query.IdDanePSCD.TypKontoUmowy = "F1";
-                                }
-                                else
-                                {
-                                    doc2query.IdDanePSCD.TypKontoUmowy = "KN";
-                                }
+                                doc2query.IdDanePSCD.TypKontoUmowy = typKonta;
                                 doc2query.IdDanePSCD.IDDokument = row.Cells["SAPDocIdRef"].Value == null ? null : row.Cells["SAPDocIdRef"].Value.ToString();
                                 doc2query.IdDanePSCD.IDKontoUmowy = row.Cells["SAPKontoUmowy"].Value == null ? null :  row.Cells["SAPKontoUmowy"].Value.ToString();
                                 doc2query.IdDanePSCD.IDPartner = row.Cells["SAPKontoPartnera"].Value == null ? null:  row.Cells["SAPKontoPartnera"].Value.ToString();
@@ -3091,6 +3078,8 @@ namespace KnsMigrator
 
         private void rmiRunOdpis_Click(object sender, EventArgs e)
         {
+            if (rgvMasowe.SelectedRows.Count == 0) return;
+
             decimal kwota;
             decimal do_odpisu = 0;
             string DocId;
@@ -3101,7 +3090,19 @@ namespace KnsMigrator
             tbAll.Visible = true;
             tbKarta.Visible = true;
             Konfiguracja knf = thecontext.Konfiguracja.FirstOrDefault();
+            ILookup<int?, KnsKsiegi> ksiegi;
+            try
+            {
+                ksiegi = thecontext.KnsKsiegi.ToLookup(k => k.Id_Ksiegi);
+                setSAPConnectionParams();
+            }
+            catch (Exception ex)
+            {
+                Utils.showMessage("Nie udało się przygotować odczytu sald z ZSRK. " + ex.Message);
+                return;
+            }
 
+            string kolumnaKonta = rgvMasowe.Columns.Contains("KontoUmowy") ? "KontoUmowy" : "SAPKontoUmowy";
             tbAll.Text = rgvMasowe.SelectedRows.Count.ToString();
             tbAll.Refresh();
             int i = 0;
@@ -3112,11 +3113,19 @@ namespace KnsMigrator
                 tbKarta.Text = theRow.Cells["Karta"].Value.ToString();
                 tbKarta.Refresh();
                 tbCurrent.Refresh();
-                kwota = Convert.ToDecimal(theRow.Cells["kwota"].Value);
-                DocId = theRow.Cells["SAPDocId"].Value.ToString();
-                KontoUmowy = theRow.Cells["SAPKontoUmowy"].Value.ToString();
-
-                do_odpisu = getSaldoSAP(DocId, KontoUmowy, knf.JednostkaGospodarcza, kwota, out msg, out status);
+                string typKonta;
+                if (TryGetDocumentListAccountType(theRow, ksiegi, out typKonta, out msg))
+                {
+                    kwota = Convert.ToDecimal(theRow.Cells["kwota"].Value);
+                    DocId = theRow.Cells["SAPDocId"].Value.ToString();
+                    KontoUmowy = theRow.Cells[kolumnaKonta].Value.ToString();
+                    do_odpisu = getSaldoSAP(DocId, KontoUmowy, typKonta, knf.JednostkaGospodarcza, kwota, out msg, out status);
+                }
+                else
+                {
+                    status = -1;
+                    do_odpisu = 0;
+                }
                 theRow.Cells["status"].Value = status;
                 theRow.Cells["informacja"].Value = msg;
                 theRow.Cells["SaldoSAP"].Value = do_odpisu;
@@ -3181,21 +3190,12 @@ namespace KnsMigrator
         }
 
 
-        private decimal getSaldoSAP(String docNo, string kontoUmowy, string jednostkaGosp, decimal kwt, out string message, out int status)
+        private decimal getSaldoSAP(String docNo, string kontoUmowy, string typKonta, string jednostkaGosp, decimal kwt, out string message, out int status)
         {
 
 
             // Po0bierz aktualny transfer
             Cursor.Current = Cursors.WaitCursor;
-
-            DocumentListQueryRequest docQuery = new DocumentListQueryRequest();
-            docQuery.IdDanePSCD = new IdDanePSCDZapytanie();
-            docQuery.IdDanePSCD.IDDokument = docNo;
-            docQuery.IdDanePSCD.JednostkaGospodarcza = jednostkaGosp;
-            docQuery.PozDoWyj = new PozDoWyj();
-            docQuery.PozDoWyj.IdPozycjaWyj = "";
-            docQuery.PozDoWyj.PartiaPlatnosciID = "";
-            docQuery.PozDoWyj.PartiaPlatnosciNrPozycja = "";
 
             DocumentListQueryResponse ans;
             DokumentPSCD[] rozlicz;
@@ -3203,8 +3203,8 @@ namespace KnsMigrator
 
             try
             {
-                ans = ZSRKRequestHelper.PobierzRozrachunki(docQuery);
-                rozlicz = ans.DokumentPSCD;
+                ans = ZSRKRequestHelper.PobierzRozrachunki(docNo, typKonta, jednostkaGosp);
+                rozlicz = ans?.DokumentPSCD;
             }
             catch (Exception ex)
             {
@@ -3214,15 +3214,12 @@ namespace KnsMigrator
             }
             if (ans != null)
             {
-                /*@@@@@@@@@@@@@@@
-                if (ans.Komunikaty != null && ans.Komunikaty[0] != null && ans.Komunikaty[0][0].RodzajKomunikatu == "E")
+                if (rozlicz == null || rozlicz.FirstOrDefault() == null)
                 {
-                    status = -2;
-                    message = ans.Komunikaty[0][0].Komunikat1;
-                    return 0.00M;
-
+                    message = "ZSRK nie zwrócił dokumentu dla wskazanego typu konta umowy.";
+                    status = -1;
+                    return 0.0M;
                 }
-                */
                 if (ans.DokumentPSCD[0].PozycjaDokumentPH.FirstOrDefault() != null && ans.DokumentPSCD[0].PozycjaDokumentPH[0].DokumentRozliczeniowy != null)
                 {
                     //  rozlicz = ans.DokumentPSCD[0].PozycjaDokumentPH[0].DokumentRozliczeniowy
@@ -4444,8 +4441,6 @@ namespace KnsMigrator
         {
 
         }
-
-        // Inside the MigrForm class, add these helper methods (paste near other private helpers):
 
         private string GetAppSetting(string key, string defaultValue = null)
         {

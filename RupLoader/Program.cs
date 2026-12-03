@@ -4,7 +4,6 @@ using System.Windows.Forms;
 using System.Linq;
 using System.IO;
 using System.Configuration;
-using SapPOHelper;
 
 namespace RupLoader
 {
@@ -104,14 +103,6 @@ namespace RupLoader
                     UserInfo.MEPUser = chkUser.MEPUser;
                     UserInfo.Username = chkUser.Username;
                     UserInfo.MEPPassword = chkUser.MEPPassword;
-                    // sprawdzenie przeterminowania hasła mep
-                    if (RupDatabase.theConfig.SAPPwdExpPeriod > 0)
-                    {
-
-                        verifySAPPwd();
-
-
-                    }
 
                     if (args[0].ToUpper().Trim() == "/KUR")
                     {
@@ -267,39 +258,5 @@ namespace RupLoader
             
             }
         }
-      
-
-     
-        private static void verifySAPPwd()
-        {
-            string EncryptPhase = "Application error";
-           
-                using (RupIntegratorEntities context = new RupIntegratorEntities())
-                {
-                     ExportPI exportPI = new ExportPI();
-                        exportPI.setSAPConnectionParams();
-                if (ChngSAPPwd.VerifySAPPwdExpire(RupDatabase.theConfig.SAPPwdExpPeriod.Value))
-                {
-                    ChangeSAPPwd changeSAPPwd = new ChangeSAPPwd();
-                    if (changeSAPPwd.ShowDialog() == DialogResult.OK)
-                    {
-
-                        User usr = context.User.Where(a => a.Id == UserProfile.UserID).FirstOrDefault();
-                        usr.MEPPassword = Utils.Encrypt(changeSAPPwd.NewPassword, EncryptPhase);
-                        context.SaveChanges();
-                        MessageBox.Show("Hasło do ZSRK/MEP zostało zmienione. Używaj go również podczas logowania do systemu ZSRK", " Potwierdzenie zmiany hasła");
-                        UserInfo.MEPPassword = usr.MEPPassword;
-                        exportPI.setSAPConnectionParams();
-
-
-                    }
-
-                }
-
-            }
-
-        }
-
-
     }
 }

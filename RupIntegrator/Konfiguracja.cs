@@ -97,17 +97,6 @@ namespace KnsMigrator
               }
             */
 
-            if (!String.IsNullOrEmpty(konfig.WSpwd))
-            {
-                this.tbPwdWS.Text = Utils.Decrypt(konfig.WSpwd, "Application error");
-
-            }
-            else
-            { 
-                
-            
-            }
-            this.tbLoginWS.Text = konfig.WSLogon;
             this.tbDniHasla.Text = konfig.SAPPwdExpPeriod.ToString();
 
             if (konfig.typDatyPlatn == 1)
@@ -117,6 +106,31 @@ namespace KnsMigrator
             
         }
         
+        private bool CanEditPoCredentials =>
+            !RunMode.silentMode && currUser != null && currUser.role == 1 && GetAppSettingBool("SAP_PO_logowanie");
+
+        private void ConfigurePoCredentials()
+        {
+            bool canEdit = CanEditPoCredentials;
+            rgHasloBox.Enabled = canEdit;
+            rgHasloBox.Visible = canEdit;
+            tbLoginWS.Text = canEdit ? konfig.WSLogon : String.Empty;
+            tbPwdWS.Text = canEdit && !String.IsNullOrEmpty(konfig.WSpwd)
+                ? Utils.Decrypt(konfig.WSpwd, GlobalStrings.APP_ERROR)
+                : String.Empty;
+        }
+
+        private void SavePoCredentials()
+        {
+            if (!CanEditPoCredentials)
+                return;
+
+            konfig.WSLogon = tbLoginWS.Text;
+            konfig.WSpwd = String.IsNullOrWhiteSpace(tbPwdWS.Text)
+                ? String.Empty
+                : Utils.Encrypt(tbPwdWS.Text, GlobalStrings.APP_ERROR);
+        }
+
         private void radSplitContainerKonfiguracja_Initialized(object sender, EventArgs e)
         {
             InitKonfig();
@@ -157,12 +171,7 @@ namespace KnsMigrator
                     konfig.StartImportDate = null;
 
 
-                
-                konfig.WSLogon = this.tbLoginWS.Text;
-            if (!String.IsNullOrWhiteSpace(this.tbPwdWS.Text) && !String.IsNullOrWhiteSpace(this.tbPwdWS.Text))
-                konfig.WSpwd = Utils.Encrypt(this.tbPwdWS.Text, "Application error");
-            else
-                konfig.WSpwd = string.Empty;
+                SavePoCredentials();
 
 
             if (rbEoY.Checked == true)

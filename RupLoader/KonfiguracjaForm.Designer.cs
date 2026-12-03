@@ -413,11 +413,11 @@
             // label16
             // 
             this.label16.AutoSize = true;
-            this.label16.Location = new System.Drawing.Point(83, 79);
+            this.label16.Location = new System.Drawing.Point(40, 79);
             this.label16.Name = "label16";
             this.label16.Size = new System.Drawing.Size(170, 13);
             this.label16.TabIndex = 27;
-            this.label16.Text = "Zapytaj o zmianę hasła  ZSRK na";
+            this.label16.Text = "RupIntegrator pyta o zmianę hasła ZSRK na";
             // 
             // radGroupBox1
             // 

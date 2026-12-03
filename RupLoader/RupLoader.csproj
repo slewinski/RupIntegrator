@@ -243,6 +243,9 @@
     <Compile Include="PozWyciagFilter.Designer.cs">
       <DependentUpon>PozWyciagFilter.cs</DependentUpon>
     </Compile>
+    <Compile Include="ZsrkServiceTestForm.cs">
+      <SubType>Form</SubType>
+    </Compile>
     <Compile Include="SelectUser.cs">
       <SubType>Form</SubType>
     </Compile>

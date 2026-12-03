@@ -11,13 +11,11 @@ using Telerik.WinControls.UI;
 using Telerik.WinControls.UI.Localization;
 using System.IO;
 using System.Linq;
-using SapPOHelper;
 
 namespace RupLoader
 {
     public partial class RupLoaderMain : Form
     {
-        private string EncryptPhase = "Application error";
         public User currUser { get; set; }
         public RupLoaderMain()
         {
@@ -252,7 +250,8 @@ namespace RupLoader
                 rmIDBRebuild.Visibility = Telerik.WinControls.ElementVisibility.Collapsed;
             }
 
-            this.verifySAPPwd();
+            if (UserInfo.Id == 0)
+                rmTestZsrk.Visibility = Telerik.WinControls.ElementVisibility.Collapsed;
         }
 
         private void dgVResult_ContextMenuOpening(object sender, ContextMenuOpeningEventArgs e)
@@ -323,42 +322,12 @@ namespace RupLoader
             usrmgr.ShowDialog();
         }
 
-        private void verifySAPPwd()
+        private void rmTestZsrk_Click(object sender, EventArgs e)
         {
-
-            if (UserInfo.role != 1) // jeśli nie admin
+            using (var form = new ZsrkServiceTestForm())
             {
-                using (RupIntegratorEntities context = new RupIntegratorEntities())
-                {
-                    Konfiguracja knf = context.Konfiguracja.FirstOrDefault();
-                    if (knf.SAPPwdExpPeriod > 0)
-                    {
-                        ExportPI exportPI = new ExportPI();
-                        exportPI.setSAPConnectionParams();
-                        if (ChngSAPPwd.VerifySAPPwdExpire(knf.SAPPwdExpPeriod.Value))
-                        {
-                            ChangeSAPPwd changeSAPPwd = new ChangeSAPPwd();
-                            if (changeSAPPwd.ShowDialog() == DialogResult.OK)
-                            {
-
-                                User usr = context.User.Where(a => a.Id == UserProfile.UserID).FirstOrDefault();
-                                usr.MEPPassword = Utils.Encrypt(changeSAPPwd.NewPassword, EncryptPhase);
-                                context.SaveChanges();
-                                MessageBox.Show("Hasło do ZSRK/MEP zostało zmienione. Używaj go również podczas logowania do systemu ZSRK", " Potwierdzenie zmiany hasła");
-                                UserInfo.MEPPassword = usr.MEPPassword;
-                                exportPI.setSAPConnectionParams();
-
-
-                            }
-
-                        }
-                    }
-
-                }
-
-
+                form.ShowDialog(this);
             }
-
         }
 
         private void rmIDBRebuild_Click(object sender, EventArgs e)

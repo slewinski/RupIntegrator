@@ -136,6 +136,7 @@
       <DependentUpon>GetDate.cs</DependentUpon>
     </Compile>
     <Compile Include="Import.cs" />
+    <Compile Include="KnsKsiegi.cs" />
     <Compile Include="Konfiguracja.cs">
       <SubType>Form</SubType>
     </Compile>

@@ -473,38 +473,28 @@ namespace RupLoader
             using (RupIntegratorEntities context = new RupIntegratorEntities())
             {
                 User usr = context.User.Where(a => a.Id == UserInfo.Id).FirstOrDefault();
-                setSAPConnectionParams(usr);
+                SetSapConnectionParams(context, usr);
             }
         }
 
 
-        private void setSAPConnectionParams(User u)
+        internal static void SetSapConnectionParams(RupIntegratorEntities context, User user)
         {
-            using (RupIntegratorEntities context = new RupIntegratorEntities())
-            {
-                Konfiguracja knf = context.Konfiguracja.FirstOrDefault();
-                List<KeyValuePair<string, string>> lst = new List<KeyValuePair<string, string>>();
+            Konfiguracja config = context.Konfiguracja.FirstOrDefault();
+            if (config == null)
+                throw new InvalidOperationException("Brak konfiguracji połączenia z ZSRK.");
 
-                List<ServiceEndpoint> l = context.ServiceEndpoint.ToList();
-                if (l != null)
-                    foreach (ServiceEndpoint s in l)
-                    {
-                        lst.Add(new KeyValuePair<string, string>(s.ServiceName, s.Endpoint));
-                    }
-
-                ZSRKRequestHelper.ServiceMapping = lst;
-                ZSRKRequestHelper.AuthCert = new X509Certificate2(knf.Pfx, Utils.Decrypt(knf.PfxPassword, "Application error"));
-                ZSRKRequestHelper.BasicAuthLogin = knf.WSLogon;
-                ZSRKRequestHelper.BasicAuthPassword = knf.WSpwd;
-                ZSRKRequestHelper.MEPUser = u.MEPUser;
-                ZSRKRequestHelper.MEPPassword = Utils.Decrypt(u.MEPPassword, "Application error");
-                ZSRKRequestHelper.ApplicationID = knf.AppName;
-                ZSRKRequestHelper.JednostkaGospodarcza = knf.JednostkaGospodarcza;
-
-                SignatureHelper.Password = Utils.Decrypt(u.MEPPassword, "Application error");
-                SignatureHelper.SetCert(knf.Cer);
-
-            }
+            ZSRKRequestHelper.ServiceMapping = context.ServiceEndpoint.ToList()
+                .Select(s => new KeyValuePair<string, string>(s.ServiceName, s.Endpoint)).ToList();
+            ZSRKRequestHelper.AuthCert = new X509Certificate2(config.Pfx, Utils.Decrypt(config.PfxPassword, "Application error"));
+            ZSRKRequestHelper.BasicAuthLogin = config.WSLogon;
+            ZSRKRequestHelper.BasicAuthPassword = config.WSpwd;
+            ZSRKRequestHelper.MEPUser = user.MEPUser;
+            ZSRKRequestHelper.MEPPassword = Utils.Decrypt(user.MEPPassword, "Application error");
+            ZSRKRequestHelper.ApplicationID = config.AppName;
+            ZSRKRequestHelper.JednostkaGospodarcza = config.JednostkaGospodarcza;
+            SignatureHelper.Password = ZSRKRequestHelper.MEPPassword;
+            SignatureHelper.SetCert(config.Cer);
         }
 
 

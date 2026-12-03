@@ -5350,7 +5350,7 @@ Kwota
             }
         }
 
-        private Dictionary<string, decimal> findPrzypis(List<Sprawa> lspr, Sprawa spr, int typ, decimal kwt, string defTypKontaUmowy = "KN")
+        private Dictionary<string, decimal> findPrzypis(List<Sprawa> lspr, Sprawa spr, int typ, decimal kwt, string typKontaUmowy)
         {
 
             List<Dokument> dx;
@@ -5498,20 +5498,13 @@ Kwota
             if (dx != null)
             {
                 log.Debug(" Będzie szukanie w SAP'ie ");
-                Dictionary<string,string> lst = new Dictionary<string, string>();
-                List<string> lstTypKonta = new List<string>();
+                var documentIds = dx.Select(d => d.SAPDocId).Distinct();
                 bool foundItem;
                 decimal sum = 0;
                 KeyValuePair<string, decimal> item = new KeyValuePair<string, decimal>();
-                foreach (Dokument dy in dx)
+                if (dx.Count > 0)
                 {
-                    log.Debug ("Przygotowanie listy dokumentów do sprawdzenia w SAP" + dy.SAPDocId + " " + dy.typFakt + " " + dy.OperacjaGlowna + " " + dy.OperacjaCzesciowa + " typ konta umowy " + (dy.Sprawa != null ? dy.Sprawa.SAPTypKontaUmowy:" Brak sprawy dla dokumentu !!!!"));
-                    lst.Add(dy.SAPDocId,dy.Sprawa.SAPTypKontaUmowy);
-                }
-                if (lst.Any())
-                {
-                    Dictionary<string, decimal> lstPozo = getSaldoSAP(lst,Konfig.JednostkaGospodarcza, defTypKontaUmowy);
-
+                    Dictionary<string, decimal> lstPozo = getSaldoSAP(documentIds, Konfig.JednostkaGospodarcza, typKontaUmowy);
 
                     if (lstPozo != null)
                     {
@@ -5672,58 +5665,37 @@ Kwota
         }
 
 
-        public Dictionary<string, decimal> getSaldoSAP(Dictionary<String, String> docNo, string jednostkaGospodacza, string defTypKonaUmowy = "KN")
+        private Dictionary<string, decimal> getSaldoSAP(IEnumerable<string> documentIds, string jednostkaGospodarcza, string typKontaUmowy)
         {
-
-
-            // Po0bierz aktualny transfer
             Cursor.Current = Cursors.WaitCursor;
-            Dictionary<string, decimal> retVal = new Dictionary<string, decimal>();
-
-            
-
-           DocumentListQueryResponse ans;
-           foreach (var doc in docNo)
-            { 
-
-            try
+            var salda = new Dictionary<string, decimal>();
+            foreach (string documentId in documentIds)
             {
-                log.Debug(" Pobieranie rozrachunków z SAP " + doc.Key + " konto umowy typ " + (doc.Value ?? ""));
+                DocumentListQueryResponse odpowiedz;
+                try
+                {
+                    log.Debug("Pobieranie rozrachunków z SAP " + documentId + " typ konta umowy " + typKontaUmowy);
+                    odpowiedz = ZSRKRequestHelper.PobierzRozrachunki(documentId, typKontaUmowy, jednostkaGospodarcza);
+                }
+                catch (Exception ex)
+                {
+                    log.Error("Błąd pobierania rozrachunków dla dokumentu " + documentId, ex);
+                    return null;
+                }
+                if (odpowiedz?.DokumentPSCD == null)
+                    return null;
 
-                ans = ZSRKRequestHelper.PobierzRozrachunki(doc.Key,String.IsNullOrWhiteSpace(doc.Value) ? defTypKonaUmowy : doc.Value, jednostkaGospodacza);
+                foreach (DokumentPSCD dokument in odpowiedz.DokumentPSCD.Where(d => d.PozycjaDokumentPH[0].PowodRozliczenia == null))
+                {
+                    string numer = dokument.NaglowekDokument.NumerDokumentu;
+                    decimal saldo;
+                    salda.TryGetValue(numer, out saldo);
+                    salda[numer] = saldo + Convert.ToDecimal(dokument.PozycjaDokumentPH[0].Kwota);
+                }
             }
-            catch (Exception ex)
-            {
-
-                return null;
-            }
-            if (ans == null)
-            {
-
-                return null;
-            }
-            /*@@@@@@@@@@@@@@@@@@@@@
-            if (ans.Komunikaty != null && ans.Komunikaty[0] != null &&  ans.Komunikaty[0].Length >0  && ans.Komunikaty[0][0].RodzajKomunikatu == "E")
-            {
-                return null;
-
-            }
-            */
-            List<DokumentPSCD> lstNierozlicz = ans.DokumentPSCD.Where(a => a.PozycjaDokumentPH[0].PowodRozliczenia == null).ToList();
-
-
-            foreach (DokumentPSCD dx in lstNierozlicz)
-            {
-                KeyValuePair<string, decimal> kpv = retVal.Where(a => a.Key == dx.NaglowekDokument.NumerDokumentu).FirstOrDefault();
-                if (!String.IsNullOrWhiteSpace(kpv.Key))
-                    retVal[kpv.Key] += Convert.ToDecimal(dx.PozycjaDokumentPH[0].Kwota);
-                else
-                    retVal.Add(dx.NaglowekDokument.NumerDokumentu, Convert.ToDecimal(dx.PozycjaDokumentPH[0].Kwota));
-            }
+            return salda;
         }
-            return retVal;
-            
-        }        
+
         private Dokument duplicateDoc(Dokument docIn)
         {
             Dokument docOut = new Dokument();
@@ -5899,6 +5871,7 @@ Kwota
                 }
 
                 List<KnsKsiegi> knsLst = this.Context.KnsKsiegi.ToList();
+                var brakujaceKsiegi = new HashSet<string>();
                 KnsKsiegi ksiega;
              
                 // przygotowanie listy repertoriów
@@ -6024,14 +5997,20 @@ Kwota
                         if (breakIndicator == true) break;
                         stepNo++;
                         int curKsiega = Convert.ToInt32(dtr["Ksiega"] == DBNull.Value ? 0 : dtr["Ksiega"]);
-                        //if (!RunMode.silentMode) // jeśli w trybie cichym to ze wszystkich ksiąg 
-                        //{
-                        if (KsiegiKnsLst.Any())
-                            if (!KsiegiKnsLst.Contains(curKsiega)) continue;
-                        //}
+                        if (KsiegiKnsLst != null && KsiegiKnsLst.Count > 0 && !KsiegiKnsLst.Contains(curKsiega))
+                            continue;
 
                         stepNo++;
-                        ksiega = knsLst.Where(a => a.Id_Ksiegi == curKsiega).FirstOrDefault();
+                        ksiega = dtr.IsNull("Ksiega") ? null : knsLst.FirstOrDefault(a => a.Id_Ksiegi == curKsiega);
+                        if (ksiega == null)
+                        {
+                            errorStatus = true;
+                            string nrKsiegi = dtr.IsNull("Ksiega") ? "(brak numeru)" : curKsiega.ToString();
+                            if (brakujaceKsiegi.Add(nrKsiegi))
+                                Utils.showMessage("Pominięto odpisy z księgi " + nrKsiegi + ". Brak księgi w słowniku ksiąg należności.", "Import odpisów");
+                            continue;
+                        }
+                        string typKontaUmowy = ksiega.DocumentListQueryAccountType;
                         stepNo++;
                         progressMsg = "Dokument " + (++loopcount).ToString();
                         //(pForm.Controls["lbInfo"] as Label).Refresh();
@@ -6071,7 +6050,7 @@ Kwota
                         log.Debug("Odpisywanie ....");
                         if   (Convert.ToDecimal(dtr["grzywna_odpis"].ToString().Replace(".", ","), CultureInfo.GetCultureInfo("pl-PL")) > 0) 
                         {
-                            lstValGrz = findPrzypis(lspr,spr, 1, Convert.ToDecimal(dtr["grzywna_odpis"].ToString().Replace(".", ","), CultureInfo.GetCultureInfo("pl-PL")));
+                            lstValGrz = findPrzypis(lspr, spr, 1, Convert.ToDecimal(dtr["grzywna_odpis"].ToString().Replace(".", ","), CultureInfo.GetCultureInfo("pl-PL")), typKontaUmowy);
                             log.Debug("grzywna");
                             stepNo = 100;
                             doc = new Dokument();
@@ -6235,7 +6214,7 @@ Kwota
                         if (Convert.ToDecimal(dtr["koszty_odpis"].ToString().Replace(".", ",").Replace(" ",""), CultureInfo.GetCultureInfo("pl-PL")) > 0)
                         {
                             stepNo = 1200;
-                            lstValKs = findPrzypis(lspr,spr, 0,  Convert.ToDecimal(dtr["koszty_odpis"].ToString().Replace(".", ","), CultureInfo.GetCultureInfo("pl-PL")), ksiega.czyFPP > 0 ? "F1" : "KN");  
+                            lstValKs = findPrzypis(lspr, spr, 0, Convert.ToDecimal(dtr["koszty_odpis"].ToString().Replace(".", ","), CultureInfo.GetCultureInfo("pl-PL")), typKontaUmowy);
                             stepNo = 121;
                             dock = new Dokument();
                             dock.SAPImportStatus = 0;

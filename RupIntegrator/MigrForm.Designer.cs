@@ -4291,12 +4291,14 @@
             this.rgHasloBox.Controls.Add(this.tbLoginWS);
             this.rgHasloBox.Controls.Add(this.logonlab);
             this.rgHasloBox.Controls.Add(this.pwdLabel);
+            this.rgHasloBox.Enabled = false;
             this.rgHasloBox.HeaderText = "Autentykacja w Usłudze sieciowej ( Basic Authentication )";
             this.rgHasloBox.Location = new System.Drawing.Point(95, 106);
             this.rgHasloBox.Name = "rgHasloBox";
             this.rgHasloBox.Size = new System.Drawing.Size(421, 88);
             this.rgHasloBox.TabIndex = 23;
             this.rgHasloBox.Text = "Autentykacja w Usłudze sieciowej ( Basic Authentication )";
+            this.rgHasloBox.Visible = false;
             // 
             // tbPwdWS
             // 

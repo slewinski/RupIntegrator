@@ -1,16 +1,16 @@
-<?xml version="1.0" encoding="utf-8"?>
-<wsdl:definitions xmlns:wsu="http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-utility-1.0.xsd" xmlns:wsp="http://schemas.xmlsoap.org/ws/2004/09/policy" xmlns:p1="urn:ms.gov.pl:EX2PSCD:ManageAccount" name="ManageAccountOut" targetNamespace="urn:ms.gov.pl:EX2PSCD:ManageAccount" xmlns:wsdl="http://schemas.xmlsoap.org/wsdl/">
+﻿<?xml version="1.0" encoding="utf-8"?>
+<wsdl:definitions name="ManageAccountOut" targetNamespace="urn:ms.gov.pl:EX2PSCD:ManageAccount" xmlns:p1="urn:ms.gov.pl:EX2PSCD:ManageAccount" xmlns:wsp="http://schemas.xmlsoap.org/ws/2004/09/policy" xmlns:wsu="http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-utility-1.0.xsd" xmlns:wsdl="http://schemas.xmlsoap.org/wsdl/">
   <wsdl:documentation />
   <wsp:UsingPolicy wsdl:required="true" />
   <wsp:Policy wsu:Id="OP_ManageAccountOut" />
   <wsdl:types>
-    <xsd:schema xmlns="urn:ms.gov.pl:EX2PSCD:Common" targetNamespace="urn:ms.gov.pl:EX2PSCD:Common" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
+    <xsd:schema targetNamespace="urn:ms.gov.pl:EX2PSCD:Common" xmlns="urn:ms.gov.pl:EX2PSCD:Common" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
       <xsd:complexType name="ManageAccountResponse">
         <xsd:annotation>
           <xsd:appinfo source="http://sap.com/xi/VersionID">36b8ac90c74b11eebd8600000050cdbe</xsd:appinfo>
         </xsd:annotation>
         <xsd:sequence>
-          <xsd:element minOccurs="0" name="DataWygasnieciaHasla">
+          <xsd:element name="DataWygasnieciaHasla" minOccurs="0">
             <xsd:annotation>
               <xsd:appinfo source="http://sap.com/xi/TextID">1065687ac74c11eeb481025041000001</xsd:appinfo>
             </xsd:annotation>
@@ -37,7 +37,7 @@
               <xsd:appinfo source="http://sap.com/xi/TextID">49fa9336c74c11eeb2cf025041000001</xsd:appinfo>
             </xsd:annotation>
           </xsd:element>
-          <xsd:element minOccurs="0" name="NoweHaslo">
+          <xsd:element name="NoweHaslo" minOccurs="0">
             <xsd:annotation>
               <xsd:appinfo source="http://sap.com/xi/TextID">f8362ebec74a11eebc81025041000001</xsd:appinfo>
             </xsd:annotation>
@@ -55,7 +55,7 @@
           <xsd:appinfo source="http://sap.com/xi/VersionID">cbc364503b8811ebb319000006d9f6a6</xsd:appinfo>
         </xsd:annotation>
         <xsd:sequence>
-          <xsd:element minOccurs="0" maxOccurs="unbounded" name="Komunikat" type="Komunikat" />
+          <xsd:element name="Komunikat" type="Komunikat" minOccurs="0" maxOccurs="unbounded" />
         </xsd:sequence>
       </xsd:complexType>
       <xsd:complexType name="Admin">
@@ -140,7 +140,7 @@
           <xsd:appinfo source="http://sap.com/xi/VersionID">1d18ad44622711ebabf6000006d9f6a6</xsd:appinfo>
         </xsd:annotation>
         <xsd:sequence>
-          <xsd:element minOccurs="0" name="IDKomunikatu">
+          <xsd:element name="IDKomunikatu" minOccurs="0">
             <xsd:annotation>
               <xsd:appinfo source="http://sap.com/xi/TextID">a4c929653b8811ebb7d1025041000001</xsd:appinfo>
               <xsd:documentation>Identyfikator żądania</xsd:documentation>
@@ -151,7 +151,7 @@
               </xsd:restriction>
             </xsd:simpleType>
           </xsd:element>
-          <xsd:element minOccurs="0" name="RodzajKomunikatu">
+          <xsd:element name="RodzajKomunikatu" minOccurs="0">
             <xsd:annotation>
               <xsd:appinfo source="http://sap.com/xi/TextID">a4c929663b8811ebbe05025041000001</xsd:appinfo>
               <xsd:documentation>Typ komunikatu</xsd:documentation>
@@ -162,7 +162,7 @@
               </xsd:restriction>
             </xsd:simpleType>
           </xsd:element>
-          <xsd:element minOccurs="0" name="NumerKomunikatu">
+          <xsd:element name="NumerKomunikatu" minOccurs="0">
             <xsd:annotation>
               <xsd:appinfo source="http://sap.com/xi/TextID">a4c929673b8811eba8c3025041000001</xsd:appinfo>
               <xsd:documentation>Numer komunikatu</xsd:documentation>
@@ -174,7 +174,7 @@
               </xsd:restriction>
             </xsd:simpleType>
           </xsd:element>
-          <xsd:element minOccurs="0" name="Komunikat">
+          <xsd:element name="Komunikat" minOccurs="0">
             <xsd:annotation>
               <xsd:appinfo source="http://sap.com/xi/TextID">a4c929683b8811ebbab2025041000001</xsd:appinfo>
               <xsd:documentation>Tekstowa postać komunikatu</xsd:documentation>
@@ -188,10 +188,10 @@
         </xsd:sequence>
       </xsd:complexType>
     </xsd:schema>
-    <xsd:schema xmlns="urn:ms.gov.pl:EX2PSCD:ManageAccount" xmlns:p1="urn:ms.gov.pl:EX2PSCD:Common" targetNamespace="urn:ms.gov.pl:EX2PSCD:ManageAccount" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
+    <xsd:schema targetNamespace="urn:ms.gov.pl:EX2PSCD:ManageAccount" xmlns:p4="urn:ms.gov.pl:EX2PSCD:Common" xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns="urn:ms.gov.pl:EX2PSCD:ManageAccount">
       <xsd:import namespace="urn:ms.gov.pl:EX2PSCD:Common" />
-      <xsd:element name="ManageAccountResponse" type="p1:ManageAccountResponse" />
-      <xsd:element name="ManageAccountRequest" type="p1:ManageAccountRequest" />
+      <xsd:element name="ManageAccountResponse" type="p4:ManageAccountResponse" />
+      <xsd:element name="ManageAccountRequest" type="p4:ManageAccountRequest" />
     </xsd:schema>
   </wsdl:types>
   <wsdl:message name="ManageAccountRequest">
@@ -214,20 +214,23 @@
     </wsdl:operation>
   </wsdl:portType>
   <wsdl:binding name="ManageAccountOutBinding" type="p1:ManageAccountOut">
-    <binding transport="http://schemas.xmlsoap.org/soap/http" xmlns="http://schemas.xmlsoap.org/wsdl/soap/" />
+    <soap:binding style="document" transport="http://schemas.xmlsoap.org/soap/http" xmlns:soap="http://schemas.xmlsoap.org/wsdl/soap/" />
     <wsdl:operation name="ManageAccountOut">
-      <operation soapAction="http://sap.com/xi/WebService/soap1.1" xmlns="http://schemas.xmlsoap.org/wsdl/soap/" />
+      <soap:operation soapAction="http://sap.com/xi/WebService/soap1.1" xmlns:soap="http://schemas.xmlsoap.org/wsdl/soap/" />
       <wsdl:input>
-        <body use="literal" xmlns="http://schemas.xmlsoap.org/wsdl/soap/" />
+        <soap:body use="literal" xmlns:soap="http://schemas.xmlsoap.org/wsdl/soap/" />
       </wsdl:input>
       <wsdl:output>
-        <body use="literal" xmlns="http://schemas.xmlsoap.org/wsdl/soap/" />
+        <soap:body use="literal" xmlns:soap="http://schemas.xmlsoap.org/wsdl/soap/" />
       </wsdl:output>
     </wsdl:operation>
   </wsdl:binding>
   <wsdl:service name="ManageAccountOutService">
+    <wsdl:port name="HTTP_Port" binding="p1:ManageAccountOutBinding">
+      <soap:address location="http://sapwipl01.zsrk.ms.gov.pl:8100/XISOAPAdapter/MessageServlet?senderParty=&amp;senderService=EX2PSCDSender&amp;receiverParty=&amp;receiverService=&amp;interface=ManageAccountOut&amp;interfaceNamespace=urn%3Ams.gov.pl%3AEX2PSCD%3AManageAccount" xmlns:soap="http://schemas.xmlsoap.org/wsdl/soap/" />
+    </wsdl:port>
     <wsdl:port name="HTTPS_Port" binding="p1:ManageAccountOutBinding">
-      <address location="https://sapwitl01.zsrk.ms.gov.pl:44300/XISOAPAdapter/MessageServlet?senderParty=&amp;senderService=EX2PSCDSender&amp;receiverParty=&amp;receiverService=&amp;interface=ManageAccountOut&amp;interfaceNamespace=urn%3Ams.gov.pl%3AEX2PSCD%3AManageAccount" xmlns="http://schemas.xmlsoap.org/wsdl/soap/" />
+      <soap:address location="https://sapwipl01.zsrk.ms.gov.pl:44300/XISOAPAdapter/MessageServlet?senderParty=&amp;senderService=EX2PSCDSender&amp;receiverParty=&amp;receiverService=&amp;interface=ManageAccountOut&amp;interfaceNamespace=urn%3Ams.gov.pl%3AEX2PSCD%3AManageAccount" xmlns:soap="http://schemas.xmlsoap.org/wsdl/soap/" />
     </wsdl:port>
   </wsdl:service>
 </wsdl:definitions>

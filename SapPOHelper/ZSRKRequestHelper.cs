@@ -159,8 +159,6 @@ namespace SapPOHelper
 
         private static string _stanowiskoFinansowe;
 
-        private static Ex2PscdInterface.Ex2PscdPartnerQueryOutService.Admin _adminData;
-
         private static string decrypt(string strEncrypted, string strKey)
         {
             if (string.IsNullOrWhiteSpace(strEncrypted)) return strEncrypted;
@@ -273,32 +271,41 @@ namespace SapPOHelper
         }
 
 
-        private static Ex2PscdInterface.Ex2PscdPartnerQueryOutService.Admin _admin
+        private static Ex2PscdInterface.Ex2PscdPartnerQueryOutService.Admin _admin => CreateAdmin("HHmm");
+
+        private static Ex2PscdInterface.Ex2PscdPartnerQueryOutService.Admin CreateAdmin(string timeFormat)
         {
-            get
+            string applicationId = String.IsNullOrWhiteSpace(_applicationID) ? "RupInt" : _applicationID;
+            string messageId = applicationId + "_" + Guid.NewGuid();
+            DateTime now = DateTime.Now;
+            return new Ex2PscdInterface.Ex2PscdPartnerQueryOutService.Admin
             {
-            
-                if (_adminData != null && !(String.IsNullOrWhiteSpace(_jednostkaGospodarcza)))
-                {
-                    ;
+                Uzytkownik = _mEPUser,
+                IDSystemMerytorycznego = applicationId,
+                JednostkaGospodarcza = _jednostkaGospodarcza,
+                IDKomunikatu = messageId,
+                UtworzonyData = now.ToString("yyyyMMdd", CultureInfo.InvariantCulture),
+                UtworzonyGodz = now.ToString(timeFormat, CultureInfo.InvariantCulture),
+                Haslo = SignatureHelper.SignMessageId(messageId)
+            };
+        }
 
-                }
-                else
-                {
-                    _adminData = new Ex2PscdInterface.Ex2PscdPartnerQueryOutService.Admin();
-                    _adminData.Uzytkownik = _mEPUser;
-                    _adminData.IDSystemMerytorycznego = (String.IsNullOrWhiteSpace(_applicationID) ? "RupInt" : _applicationID);
-                    _adminData.JednostkaGospodarcza = _jednostkaGospodarcza;
+        private static ManageAccountRequest PrepareManageAccountRequest(ManageAccountRequest request)
+        {
+            var admin = ConvertObject<Ex2PscdInterface.Ex2PscdManageAccountOutService.Admin>(CreateAdmin("HHmmss"));
+            if (String.IsNullOrEmpty(admin.Haslo))
+                throw new InvalidOperationException("Nie udało się zaszyfrować hasła MEP do uwierzytelnienia w ZSRK.");
 
-                };
-                _adminData.IDKomunikatu = (String.IsNullOrWhiteSpace(_applicationID) ? "RupInt" : _applicationID) + "_" + Guid.NewGuid();
-                _adminData.UtworzonyData = DateTime.Today.ToString("yyyyMMdd");
-                _adminData.UtworzonyGodz = DateTime.Now.ToString("HHmm");
-                _adminData.Haslo = SignatureHelper.SignMessageId(_adminData.IDKomunikatu);
-
-                return _adminData;
-
+            var result = new ManageAccountRequest { Admin = admin };
+            if (request.NoweHaslo != null)
+            {
+                if (String.IsNullOrWhiteSpace(request.NoweHaslo))
+                    throw new ArgumentException("Nowe hasło nie może być puste.");
+                result.NoweHaslo = SignatureHelper.SignMessageId(admin.IDKomunikatu, request.NoweHaslo);
+                if (String.IsNullOrEmpty(result.NoweHaslo))
+                    throw new InvalidOperationException("Nie udało się zaszyfrować nowego hasła MEP.");
             }
+            return result;
         }
 
         public static ContractAccountRelationCreateOutClient ContractAccountRelationCreateOutClient { get; private set; }
@@ -812,6 +819,7 @@ namespace SapPOHelper
 
                 case "ManageAccountOut": 
                     { 
+                        var request = PrepareManageAccountRequest((ManageAccountRequest)Args);
                         ManageAccountOutClient theClient = new ManageAccountOutClient(cbind, endpoint);
                         
                         theClient.ClientCredentials.ClientCertificate.Certificate = _authCert;
@@ -821,21 +829,14 @@ namespace SapPOHelper
                         var requestInterceptor = new InspectorBehavior();
                         theClient.Endpoint.Behaviors.Add(requestInterceptor);
 
-                        Ex2PscdInterface.Ex2PscdManageAccountOutService.Admin obj = ConvertObject<Ex2PscdInterface.Ex2PscdManageAccountOutService.Admin>(_admin);
-                        ((ManageAccountRequest)Args).Admin = obj;
                         try
                         {
-                            if (((ManageAccountRequest)Args).NoweHaslo != null)
-                                ((ManageAccountRequest)Args).NoweHaslo =  SignatureHelper.SignMessageId(obj.IDKomunikatu, ((ManageAccountRequest)Args).NoweHaslo);
-
-                            return theClient.ManageAccountOut((ManageAccountRequest)Args);
-
+                            return theClient.ManageAccountOut(request);
                         }
                         catch (Exception ex)
                         {
                             addErrMsg("Błąd wywołania metody " + MethodName + " " + ex.Message);
-                            throw ex;
-
+                            throw;
                         }
 
                     }

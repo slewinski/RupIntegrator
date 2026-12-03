@@ -43,6 +43,7 @@
             this.rmKonfig = new Telerik.WinControls.UI.RadMenuItem();
             this.rmKonfigJobs = new Telerik.WinControls.UI.RadMenuItem();
             this.rmKontoMEP = new Telerik.WinControls.UI.RadMenuItem();
+            this.rmTestZsrk = new Telerik.WinControls.UI.RadMenuItem();
             this.rmUserMgr = new Telerik.WinControls.UI.RadMenuItem();
             this.rmIDBRebuild = new Telerik.WinControls.UI.RadMenuItem();
             this.rmiAbout = new Telerik.WinControls.UI.RadMenuItem();
@@ -159,6 +160,7 @@
             this.rmKonfig,
             this.rmKonfigJobs,
             this.rmKontoMEP,
+            this.rmTestZsrk,
             this.rmUserMgr,
             this.rmIDBRebuild});
             this.rmKonfiguracja.Name = "rmKonfiguracja";
@@ -181,6 +183,12 @@
             this.rmKontoMEP.Name = "rmKontoMEP";
             this.rmKontoMEP.Text = "Konto MEP";
             this.rmKontoMEP.Click += new System.EventHandler(this.rmKontoMEP_Click);
+            //
+            // rmTestZsrk
+            //
+            this.rmTestZsrk.Name = "rmTestZsrk";
+            this.rmTestZsrk.Text = "Test usługi ZSRK";
+            this.rmTestZsrk.Click += new System.EventHandler(this.rmTestZsrk_Click);
             // 
             // rmUserMgr
             // 
@@ -260,6 +268,7 @@
         private Telerik.WinControls.UI.RadMenuItem rmKonfigJobs;
         private Telerik.WinControls.UI.RadMenuItem rmPredykcja;
         private Telerik.WinControls.UI.RadMenuItem rmKontoMEP;
+        private Telerik.WinControls.UI.RadMenuItem rmTestZsrk;
         private Telerik.WinControls.UI.RadMenuItem rmUserMgr;
         private Telerik.WinControls.UI.RadMenuItem rmIDBRebuild;
     }

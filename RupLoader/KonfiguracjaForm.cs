@@ -1,7 +1,5 @@
 ﻿using ConsImport;
-using Ex2PscdInterface.Ex2PscdPartnerQueryOutService;
 using MessageSignature;
-using SapPOHelper;
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
@@ -204,41 +202,6 @@ namespace RupLoader
             updateKonfig();
         }
 
-        private void setSAPConnectionParams(User u)
-        {
-            using (RupIntegratorEntities context = new RupIntegratorEntities())
-            {
-                Konfiguracja knf = context.Konfiguracja.FirstOrDefault();
-                List<KeyValuePair<string, string>> lst = new List<KeyValuePair<string, string>>();
-
-                List<ServiceEndpoint> l = context.ServiceEndpoint.ToList();
-                if (l != null)
-                    foreach (ServiceEndpoint s in l)
-                    {
-                        lst.Add(new KeyValuePair<string, string>(s.ServiceName, s.Endpoint));
-                    }
-
-                ZSRKRequestHelper.ServiceMapping = lst;
-                ZSRKRequestHelper.AuthCert = new X509Certificate2(knf.Pfx, Utils.Decrypt(knf.PfxPassword, "Application error"));
-                ZSRKRequestHelper.BasicAuthLogin = knf.WSLogon;
-                ZSRKRequestHelper.BasicAuthPassword = knf.WSpwd;
-                ZSRKRequestHelper.MEPUser = u.MEPUser;
-                ZSRKRequestHelper.MEPPassword = Utils.Decrypt(u.MEPPassword, "Application error");
-                ZSRKRequestHelper.ApplicationID = knf.AppName;
-                ZSRKRequestHelper.JednostkaGospodarcza = knf.JednostkaGospodarcza;
-
-                SignatureHelper.Password = Utils.Decrypt(u.MEPPassword, "Application error");
-                SignatureHelper.SetCert(knf.Cer);
-
-            }
-
-
-           ;
-
-
-
-        }
-
         private void setSAPConnectionParamsCons(User u)
         {
             using (RupIntegratorEntities context = new RupIntegratorEntities())
@@ -276,55 +239,8 @@ namespace RupLoader
 
         private void rbTestWS_Click(object sender, EventArgs e)
         {
-
-            
-            User usr = null;
-            SelectUser su = new SelectUser();
-            if (su.ShowDialog() == DialogResult.OK)
-            {
-                usr = su.SelectedUser;
-            }
-            else return;
-            updateKonfig();
-            
-            setSAPConnectionParams(usr);
-
-            PartnerQuery arg = new PartnerQuery();
-            arg.TypPartnera = "1";
-            arg.PESEL = "94050395939";
-            PartnerQueryRequest queryPartner = new PartnerQueryRequest();
-            queryPartner.Partner = arg;
-            try
-            {
-               
-                PartnerQueryResponse resp = (PartnerQueryResponse)(ZSRKRequestHelper.CallSAPMethod("PartnerQueryOut", queryPartner));
-                if (resp.Komunikaty != null && resp.Komunikaty.ToList().Count > 0)
-                {
-                    string s = string.Empty;
-                    foreach (Ex2PscdInterface.Ex2PscdPartnerQueryOutService.Komunikat k in resp.Komunikaty)
-                    {
-                        s += "\n\r" + (k.IDKomunikatu + " " + k.NumerKomunikatu + " " + k.Komunikat1 + " " + k.RodzajKomunikatu).Trim();
-
-
-                    }
-                    if (!String.IsNullOrWhiteSpace(s))
-                        MessageBox.Show( s, "Połączenie z systemem ZSRK przebiegło pomyślnie ");
-                    else
-                        MessageBox.Show("OK", "Połączenie z systeme ZSRK przebiegło pomyślnie");
-
-
-                }
-                else
-                    MessageBox.Show(ZSRKRequestHelper.GetErrorMessage(), "Błąd podczas połączenia z Ex2PSCD");
-            }
-            catch (Exception ex)
-            {
-
-                MessageBox.Show(ZSRKRequestHelper.GetErrorMessage() + ex.Message, "Błąd podczas próby połączenia z Ex2PSCD " );
-
-            }
-
-          
+            using (var form = new ZsrkServiceTestForm(updateKonfig))
+                form.ShowDialog(this);
         }
 
         private void rbtSaveOther_Click(object sender, EventArgs e)

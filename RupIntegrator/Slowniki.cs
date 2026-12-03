@@ -2772,70 +2772,63 @@ namespace KnsMigrator
 
         private void verifySAPPwd()
         {
-            
-            if (UserInfo.role != 1) // jeśli nie admin
+            if (UserInfo.role == 1)
+                return;
+
+            try
             {
+                Konfiguracja knf = thecontext.Konfiguracja.FirstOrDefault();
+                if (knf == null || knf.SAPPwdExpPeriod.GetValueOrDefault() <= 0)
+                    return;
+
+                setSAPConnectionParams();
+                if (!ChngSAPPwd.VerifySAPPwdExpire(knf.SAPPwdExpPeriod.Value, this))
+                    return;
+            }
+            catch (Exception ex)
+            {
+                log.Error(ex);
+                MessageBox.Show(this, "Nie udało się sprawdzić ważności hasła MEP." + Environment.NewLine + ex.Message,
+                    "Weryfikacja hasła MEP", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                return;
+            }
+
+            using (var dialog = new ChangeSAPPwd())
+            {
+                if (dialog.ShowDialog(this) != DialogResult.OK)
+                    return;
+
+                string localError = "Nie udało się zapisać nowego hasła w bazie RupIntegratora.";
                 try
                 {
-                    Konfiguracja knf = this.thecontext.Konfiguracja.FirstOrDefault();
-                    if (knf.SAPPwdExpPeriod > 0)
+                    using (var context = new KnsMigratorEntities())
                     {
-                        try
-                        {
-                            setSAPConnectionParams();
-                        }
-                        catch (Exception ex)
-                        {
-                            log.Error(ex);
-                            MessageBox.Show("Błąd podczas weryfikacji hasła MEP. Ustawienie parametrów połączenia z ZSRK \r\n" + ex.Message);
-                        }
-                        bool werStatus = false;
-                        try
-                        {
-                            werStatus = ChngSAPPwd.VerifySAPPwdExpire(knf.SAPPwdExpPeriod.Value);
-                        }
-                        catch (Exception ex)
-                        {
-                            log.Error(ex);
-                            MessageBox.Show("Błąd wywołania metody weryfikacji czasu ważności hasła \r\n" + ex.Message);
+                        var user = context.User.FirstOrDefault(u => u.Id == UserProfile.UserID);
+                        if (user == null)
+                            throw new InvalidOperationException("Nie znaleziono konta użytkownika.");
 
-
-                        }
-                        if (werStatus)
-                        {
-                            ChangeSAPPwd changeSAPPwd = new ChangeSAPPwd();
-                            if (changeSAPPwd.ShowDialog() == DialogResult.OK)
-                            {
-                                using (KnsMigratorEntities context = new KnsMigratorEntities())
-                                {
-                                    User usr = context.User.Where(a => a.Id == UserProfile.UserID).FirstOrDefault();
-                                    usr.MEPPassword = Utils.Encrypt(changeSAPPwd.NewPassword, EncryptPhase);
-                                    context.SaveChanges();
-                                    MessageBox.Show("Hasło do ZSRK/MEP zostało zmienione. Używaj go również podczas logowania do systemu ZSRK", " Potwierdzenie zmiany hasła");
-                                    UserInfo.MEPPassword = usr.MEPPassword;
-                                    setSAPConnectionParams();
-
-                                }
-
-
-
-                            }
-
-                        }
-
-
+                        string encryptedPassword = Utils.Encrypt(dialog.NewPassword, EncryptPhase);
+                        if (Utils.Decrypt(encryptedPassword, EncryptPhase) != dialog.NewPassword)
+                            throw new InvalidOperationException("Nie udało się zakodować hasła w lokalnym formacie.");
+                        user.MEPPassword = encryptedPassword;
+                        context.SaveChanges();
+                        UserInfo.MEPPassword = user.MEPPassword;
                     }
+
+                    localError = "Hasło zapisano w bazie RupIntegratora, ale nie udało się odświeżyć ustawień połączenia z ZSRK.";
+                    setSAPConnectionParams();
                 }
                 catch (Exception ex)
                 {
                     log.Error(ex);
-                    MessageBox.Show("Błąd podczas weryfikacji hasła MEP. Sprawdź połączenie z ZSRK \r\n" + ex.Message);
-
-
+                    MessageBox.Show(this, dialog.ServiceMessage + Environment.NewLine + localError + Environment.NewLine + ex.Message,
+                        "Zmiana hasła MEP", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                    return;
                 }
 
+                MessageBox.Show(this, dialog.ServiceMessage, "Potwierdzenie zmiany hasła MEP",
+                    MessageBoxButtons.OK, MessageBoxIcon.Information);
             }
-
         }
 
     }

@@ -87,7 +87,6 @@
             // 
             // rbOK
             // 
-            this.rbOK.DialogResult = System.Windows.Forms.DialogResult.OK;
             this.rbOK.Location = new System.Drawing.Point(118, 12);
             this.rbOK.Name = "rbOK";
             this.rbOK.Size = new System.Drawing.Size(110, 24);
@@ -104,6 +103,7 @@
             this.tbMessage.Multiline = true;
             this.tbMessage.Name = "tbMessage";
             this.tbMessage.ReadOnly = true;
+            this.tbMessage.ScrollBars = System.Windows.Forms.ScrollBars.Vertical;
             this.tbMessage.Size = new System.Drawing.Size(332, 50);
             this.tbMessage.TabIndex = 12;
             // 

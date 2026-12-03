@@ -19,10 +19,10 @@
     <ServiceContractMappings />
   </ClientOptions>
   <MetadataSources>
-    <MetadataSource Address="e:\RUP-Wroclaw\Zlecenie#2\ManageAccountOutService.wsdl" Protocol="file" SourceId="1" />
+    <MetadataSource Address="..\..\wsdl\ManageAccountOutService.wsdl" Protocol="file" SourceId="1" />
   </MetadataSources>
   <Metadata>
-    <MetadataFile FileName="ManageAccountOut.wsdl" MetadataType="Wsdl" ID="99aff4ec-0333-4a49-88e0-0efc4b9fa2e2" SourceId="1" SourceUrl="file:///e:/RUP-Wroclaw/Zlecenie%232/ManageAccountOutService.wsdl" />
+    <MetadataFile FileName="ManageAccountOut.wsdl" MetadataType="Wsdl" ID="99aff4ec-0333-4a49-88e0-0efc4b9fa2e2" SourceId="1" SourceUrl="../../wsdl/ManageAccountOutService.wsdl" />
   </Metadata>
   <Extensions>
     <ExtensionFile FileName="configuration91.svcinfo" Name="configuration91.svcinfo" />

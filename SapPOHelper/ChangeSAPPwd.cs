@@ -1,12 +1,4 @@
-﻿using Ex2PscdInterface.Ex2PscdManageAccountOutService;
-using System;
-using System.Collections.Generic;
-using System.ComponentModel;
-using System.Data;
-using System.Drawing;
-using System.Linq;
-using System.Text;
-using System.Threading.Tasks;
+﻿using System;
 using System.Windows.Forms;
 
 namespace SapPOHelper
@@ -14,7 +6,8 @@ namespace SapPOHelper
     public partial class ChangeSAPPwd : Form
     {
         public string NewPassword { get; set; }
-        
+        public string ServiceMessage { get; private set; }
+
         public ChangeSAPPwd()
         {
             InitializeComponent();
@@ -22,47 +15,34 @@ namespace SapPOHelper
 
         private void rbOK_Click(object sender, EventArgs e)
         {
-          
-            string pnew = this.tbNewPassword.Text;
-            string pnew2 = this.tbRepeatPwd.Text;
-
-
-            if (pnew != pnew2)
+            string password = tbNewPassword.Text;
+            if (password != tbRepeatPwd.Text)
             {
-                tbMessage.Text ="Nowe hasło różne od powtórzenia" ;
-               
+                tbMessage.Text = "Nowe hasło różni się od powtórzenia.";
                 return;
             }
-            if (pnew.Trim().Length < 1)
+            if (String.IsNullOrWhiteSpace(password))
             {
-                tbMessage.Text = "Nowe hasło nie może być puste ";
-              
+                tbMessage.Text = "Nowe hasło nie może być puste.";
                 return;
             }
+
             try
             {
-                Komunikat message = ChngSAPPwd.SetNewPassword(pnew);
-                if (!(message.RodzajKomunikatu == "S" && message.Komunikat1.ToLower().Contains("zmienio")))
+                string message;
+                if (!ChngSAPPwd.TryChangePassword(password, out message))
                 {
-                    this.DialogResult = DialogResult.None;
-                    this.tbMessage.Text = message.Komunikat1;
+                    tbMessage.Text = message;
                     return;
                 }
-                else
-                {
-                    NewPassword = pnew;
-
-                }
-                
+                NewPassword = password;
+                ServiceMessage = message;
+                DialogResult = DialogResult.OK;
             }
             catch (Exception ex)
             {
-                MessageBox.Show("Błąd zapisu podczas zmiany hasła MEP");
-                this.DialogResult = DialogResult.None;
-                return;
+                tbMessage.Text = "Nie udało się zmienić hasła MEP." + Environment.NewLine + ex.Message;
             }
-
-
         }
     }
 }
